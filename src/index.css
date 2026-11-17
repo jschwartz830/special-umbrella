@@ -48,3 +48,11 @@ input, textarea, select {
     padding-bottom: max(env(safe-area-inset-bottom), 0px);
   }
 }
+
+/* YAML editor: user-adjustable size; overrides the 16px input rule above. */
+textarea.yaml-input {
+  font-size: var(--yaml-fs, 12px) !important;
+  -webkit-text-fill-color: transparent;
+}
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

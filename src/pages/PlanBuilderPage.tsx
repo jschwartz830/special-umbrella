@@ -6,9 +6,10 @@ import { Modal } from '../components/shared/Modal'
 import { nanoid } from '../lib/utils'
 import type { Plan, PlanDay } from '../types'
 import { format } from 'date-fns'
-import { dump as yamlDump } from 'js-yaml'
+import { dumpYaml } from '../lib/yamlEditor'
 import { parseYamlProgram } from '../engine/programParser'
 import { DayEditor } from '../components/plan-builder/DayEditor'
+import { YamlEditorScreen } from '../components/plan-builder/YamlEditorScreen'
 
 // ── Main page ────────────────────────────────────────────────────────────────
 
@@ -36,7 +37,6 @@ export function PlanBuilderPage() {
   const [dragDayIdx, setDragDayIdx] = useState<number | null>(null)
   const [showYamlEditor, setShowYamlEditor] = useState(false)
   const [yamlText, setYamlText] = useState('')
-  const [yamlError, setYamlError] = useState<string | null>(null)
 
   const navigateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => {
@@ -150,25 +150,21 @@ export function PlanBuilderPage() {
         })),
       })),
     }
-    setYamlText(yamlDump(yamlDoc, { lineWidth: 110 }))
-    setYamlError(null)
+    setYamlText(dumpYaml(yamlDoc))
     setShowYamlEditor(true)
   }
 
-  function applyYamlChanges() {
-    const result = parseYamlProgram(yamlText)
-    if (result.errors.length > 0) {
-      setYamlError(result.errors[0])
-      return
-    }
+  function applyYamlChanges(text: string): string | null {
+    const result = parseYamlProgram(text)
+    if (result.errors.length > 0) return result.errors[0]
     setName(result.plan.name)
     setDescription(result.plan.description ?? '')
     setDurationType(result.plan.duration.type)
     setDurationValue(result.plan.duration.value)
     setDays(result.plan.days)
-    setYamlError(null)
     setShowYamlEditor(false)
     markDirty()
+    return null
   }
 
   return (
@@ -198,33 +194,11 @@ export function PlanBuilderPage() {
       </div>
 
       {showYamlEditor && (
-        <Modal
-          title="Advanced YAML Editor"
+        <YamlEditorScreen
+          initialText={yamlText}
+          onApply={applyYamlChanges}
           onClose={() => setShowYamlEditor(false)}
-          footer={
-            <div className="space-y-2 w-full">
-              <button
-                onClick={applyYamlChanges}
-                className="w-full py-2.5 bg-sky-500 hover:bg-sky-600 text-white rounded-xl text-sm font-semibold"
-              >
-                Apply YAML to Plan
-              </button>
-              <p className="text-[11px] text-slate-400 text-center">
-                Warmups, set-level details, and progression rules are best edited here.
-              </p>
-            </div>
-          }
-        >
-          <div className="space-y-2">
-            <textarea
-              value={yamlText}
-              onChange={e => setYamlText(e.target.value)}
-              rows={18}
-              className="w-full font-mono text-xs bg-slate-900 border border-slate-700 rounded-xl p-3 text-slate-100 focus:outline-none focus:ring-1 focus:ring-sky-500"
-            />
-            {yamlError && <p className="text-xs text-red-400">{yamlError}</p>}
-          </div>
-        </Modal>
+        />
       )}
 
       <div className="space-y-5">
