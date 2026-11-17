@@ -1,15 +1,18 @@
 import { useState, useEffect, useRef } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Plus, Check } from 'lucide-react'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { ArrowLeft, Plus, Check, ChevronRight, TrendingUp } from 'lucide-react'
 import { usePlanStore, makeDay } from '../store/planStore'
 import { Modal } from '../components/shared/Modal'
 import { nanoid } from '../lib/utils'
 import type { Plan, PlanDay } from '../types'
+import type { ProgramMeta } from '../types/program'
 import { format } from 'date-fns'
 import { dumpYaml } from '../lib/yamlEditor'
 import { parseYamlProgram } from '../engine/programParser'
 import { DayEditor } from '../components/plan-builder/DayEditor'
 import { YamlEditorScreen } from '../components/plan-builder/YamlEditorScreen'
+import { ProgressionScreen } from '../components/plan-builder/ProgressionScreen'
+import { programWeekForDate } from '../engine/programWeeks'
 
 // ── Main page ────────────────────────────────────────────────────────────────
 
@@ -37,6 +40,13 @@ export function PlanBuilderPage() {
   const [dragDayIdx, setDragDayIdx] = useState<number | null>(null)
   const [showYamlEditor, setShowYamlEditor] = useState(false)
   const [yamlText, setYamlText] = useState('')
+  const [programMeta, setProgramMeta] = useState<ProgramMeta | undefined>(existing?.programMeta)
+  const [searchParams] = useSearchParams()
+  const [showProgression, setShowProgression] = useState(searchParams.get('progression') === '1')
+  const isWeekly = programMeta?.weekly === true && durationType === 'weeks'
+  const currentWeek = existing?.status === 'active'
+    ? programWeekForDate({ ...existing, programMeta }, format(new Date(), 'yyyy-MM-dd'))?.week ?? null
+    : null
 
   const navigateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => {
@@ -100,15 +110,17 @@ export function PlanBuilderPage() {
     markDirty()
   }
 
-  function handleSave() {
+  function handleSave(overrides: { programMeta?: ProgramMeta; durationType?: 'rotations' | 'weeks' } = {}) {
     if (!name.trim()) return
     if (durationValue < 1) return
+    const meta = 'programMeta' in overrides ? overrides.programMeta : programMeta
     const payload: Omit<Plan, 'id' | 'createdAt' | 'updatedAt'> = {
       name: name.trim(),
       description: description.trim() || undefined,
       status: existing?.status ?? 'inactive',
       days,
-      duration: { type: durationType, value: durationValue },
+      duration: { type: overrides.durationType ?? durationType, value: durationValue },
+      programMeta: meta,
       startDate: existing?.startDate ?? format(new Date(), 'yyyy-MM-dd'),
       startDayIndex: existing?.startDayIndex ?? 0,
     }
@@ -131,9 +143,14 @@ export function PlanBuilderPage() {
       name: name.trim() || 'Untitled Plan',
       description: description.trim() || undefined,
       duration: { type: durationType, value: durationValue },
-      vars: existing?.programMeta?.vars ?? undefined,
+      weekly: programMeta?.weekly || undefined,
+      schedule: programMeta?.schedule,
+      deload: programMeta?.deload,
+      vars: programMeta?.vars && Object.keys(programMeta.vars).length ? programMeta.vars : undefined,
       days: days.map(d => ({
         label: d.label,
+        allowedDays: d.allowedDays,
+        optional: d.optional,
         slots: d.slots.map(s => ({
           type: s.type,
           name: s.name,
@@ -162,6 +179,7 @@ export function PlanBuilderPage() {
     setDurationType(result.plan.duration.type)
     setDurationValue(result.plan.duration.value)
     setDays(result.plan.days)
+    setProgramMeta(result.plan.programMeta)
     setShowYamlEditor(false)
     markDirty()
     return null
@@ -185,13 +203,32 @@ export function PlanBuilderPage() {
         >
           Edit YAML
         </button>
-        <button onClick={handleSave} disabled={!name.trim() || durationValue < 1}
+        <button onClick={() => handleSave()} disabled={!name.trim() || durationValue < 1}
           className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold transition-all active:scale-95 ${
             saved ? 'bg-emerald-500 text-white' : 'bg-sky-500 hover:bg-sky-600 text-white disabled:opacity-40'
           }`}>
           {saved ? <><Check size={14} /> Saved</> : 'Save'}
         </button>
       </div>
+
+      {showProgression && (
+        <ProgressionScreen
+          meta={programMeta}
+          days={days}
+          weeks={durationValue}
+          currentWeek={currentWeek}
+          isWeekly={isWeekly}
+          onClose={() => setShowProgression(false)}
+          onDone={(meta, enableWeekly) => {
+            const next = enableWeekly ? { ...meta, weekly: true } : meta
+            setProgramMeta(next)
+            if (enableWeekly) setDurationType('weeks')
+            setShowProgression(false)
+            if (isNew) markDirty()
+            else handleSave({ programMeta: next, durationType: enableWeekly ? 'weeks' : undefined })
+          }}
+        />
+      )}
 
       {showYamlEditor && (
         <YamlEditorScreen
@@ -239,6 +276,24 @@ export function PlanBuilderPage() {
           </div>
         </div>
 
+        {/* Week-by-week progression */}
+        <button type="button" onClick={() => setShowProgression(true)}
+          className="w-full flex items-center gap-3 text-left bg-slate-800 border border-slate-700 hover:border-slate-600 rounded-2xl px-4 py-3">
+          <TrendingUp size={18} className="text-emerald-400 flex-shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-white">Week-by-week progression</p>
+            <p className="text-xs text-slate-400 truncate">
+              {isWeekly
+                ? [
+                    programMeta?.deload?.weeks.length ? `Deload wk ${programMeta.deload.weeks.join(', ')}` : 'No deload weeks',
+                    `${Object.keys(programMeta?.schedule ?? {}).length} weekly targets`,
+                  ].join(' · ')
+                : 'Deloads, weekly targets & weight increases'}
+            </p>
+          </div>
+          <ChevronRight size={16} className="text-slate-500" />
+        </button>
+
         {/* Days */}
         <div>
           <div className="flex items-center justify-between mb-3">
@@ -271,7 +326,7 @@ export function PlanBuilderPage() {
         </div>
 
         {/* Save button (bottom) */}
-        <button onClick={handleSave} disabled={!name.trim() || durationValue < 1}
+        <button onClick={() => handleSave()} disabled={!name.trim() || durationValue < 1}
           className={`w-full py-3 rounded-xl text-base font-semibold transition-all active:scale-[0.98] ${
             saved ? 'bg-emerald-500 text-white' : 'bg-sky-500 hover:bg-sky-600 text-white disabled:opacity-40'
           }`}>

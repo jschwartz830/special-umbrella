@@ -1,5 +1,6 @@
 import { useState, useMemo, useRef } from 'react'
 import { planDayForDate, programWeekForDate, weeklyChecklist, REST_DAY_INDEX } from '../engine/programWeeks'
+import { withDeloadWeeks } from '../lib/weeklyProgression'
 import { TodayWeeklyChecklist } from '../components/today/TodayWeeklyChecklist'
 import { usePlanStore } from '../store/planStore'
 import { useNavigate } from 'react-router-dom'
@@ -855,6 +856,21 @@ export function TodayPage() {
               className="text-sky-400 hover:text-sky-300"
             >
               {weekInfo.paused ? 'Resume' : 'Pause this week'}
+            </button>
+            {weekInfo.deload && !weekInfo.paused && plan.programMeta && (
+              <button
+                onClick={() => {
+                  if (!window.confirm(`Make week ${weekInfo.week} a normal week? Full sets and weight increases come back.`)) return
+                  const weeks = (plan.programMeta!.deload?.weeks ?? []).filter(w => w !== weekInfo.week)
+                  updatePlan(plan.id, { programMeta: withDeloadWeeks(plan.programMeta!, weeks) })
+                }}
+                className="text-yellow-400 hover:text-yellow-300"
+              >
+                Skip deload
+              </button>
+            )}
+            <button onClick={() => navigate(`/plans/${plan.id}/edit?progression=1`)} className="text-slate-500 hover:text-slate-300">
+              Weeks…
             </button>
           </div>
         )}
