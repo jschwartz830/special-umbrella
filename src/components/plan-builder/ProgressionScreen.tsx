@@ -3,6 +3,7 @@ import { X, Check, Plus, Trash2, Minus, TrendingUp, BatteryLow, CalendarRange } 
 import type { PlanDay } from '../../types'
 import type { ProgramMeta } from '../../types/program'
 import { PROGRESSION_TYPE_META } from './progressionTypes'
+import { WeekBoard } from './WeekBoard'
 import {
   DEFAULT_DELOAD_MULTIPLIER, describeRule, emptyMeta, everyNthWeek, isNumericSeries,
   normalizeSeries, placeholderUsage, rampSeries, toggleWeek, withDeloadWeeks, type ScheduleValue,
@@ -15,6 +16,8 @@ interface Props {
   /** 1-based program week today, when the plan is running. */
   currentWeek: number | null
   isWeekly: boolean
+  /** Current lift values, for the week preview. */
+  vars: Record<string, number>
   /** `enableWeekly` asks the parent to switch the plan to calendar weeks. */
   onDone: (meta: ProgramMeta, enableWeekly: boolean) => void
   onClose: () => void
@@ -148,10 +151,11 @@ function SeriesCard({ name, values, weeks, deloadWeeks, currentWeek, usedIn, onC
 
 // ── Screen ───────────────────────────────────────────────────────────────────
 
-export function ProgressionScreen({ meta: initialMeta, days, weeks, currentWeek, isWeekly, onDone, onClose }: Props) {
+export function ProgressionScreen({ meta: initialMeta, days, weeks, currentWeek, isWeekly, vars, onDone, onClose }: Props) {
   const [meta, setMeta] = useState<ProgramMeta>(initialMeta ?? emptyMeta())
   const [weekly, setWeekly] = useState(isWeekly)
   const [newKey, setNewKey] = useState<string | null>(null)
+  const [tab, setTab] = useState<'settings' | 'preview'>('settings')
 
   const deloadWeeks = meta.deload?.weeks ?? []
   const multiplier = meta.deload?.setsMultiplier ?? DEFAULT_DELOAD_MULTIPLIER
@@ -216,6 +220,23 @@ export function ProgressionScreen({ meta: initialMeta, days, weeks, currentWeek,
         </button>
       </div>
 
+      {weekly && (
+        <div className="flex gap-1 p-1 mx-4 mt-3 rounded-xl bg-slate-800 flex-shrink-0">
+          {(['settings', 'preview'] as const).map(t => (
+            <button key={t} onClick={() => setTab(t)}
+              className={`flex-1 py-1.5 rounded-lg text-xs font-semibold ${tab === t ? 'bg-slate-600 text-white' : 'text-slate-400'}`}>
+              {t === 'settings' ? 'Settings' : 'Week preview'}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {weekly && tab === 'preview' ? (
+        <div className="flex-1 overflow-y-auto overscroll-contain py-4"
+          style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 24px)' }}>
+          <WeekBoard days={days} meta={{ ...meta, weekly: true }} weeks={weeks} currentWeek={currentWeek} vars={vars} />
+        </div>
+      ) : (
       <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 space-y-6"
         style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 24px)' }}>
 
@@ -362,6 +383,7 @@ export function ProgressionScreen({ meta: initialMeta, days, weeks, currentWeek,
           )}
         </section>
       </div>
+      )}
     </div>
   )
 }

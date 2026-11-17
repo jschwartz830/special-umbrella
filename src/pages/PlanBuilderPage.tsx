@@ -13,6 +13,7 @@ import { DayEditor } from '../components/plan-builder/DayEditor'
 import { YamlEditorScreen } from '../components/plan-builder/YamlEditorScreen'
 import { ProgressionScreen } from '../components/plan-builder/ProgressionScreen'
 import { programWeekForDate } from '../engine/programWeeks'
+import { useProgramStore } from '../store/programStore'
 
 // ── Main page ────────────────────────────────────────────────────────────────
 
@@ -218,6 +219,7 @@ export function PlanBuilderPage() {
           weeks={durationValue}
           currentWeek={currentWeek}
           isWeekly={isWeekly}
+          vars={{ ...programMeta?.vars, ...(id && id !== 'new' ? useProgramStore.getState().getVars(id) : {}) }}
           onClose={() => setShowProgression(false)}
           onDone={(meta, enableWeekly) => {
             const next = enableWeekly ? { ...meta, weekly: true } : meta
