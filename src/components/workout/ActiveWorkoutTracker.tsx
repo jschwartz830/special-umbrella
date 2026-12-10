@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
-import { X, Pause, Play, ChevronDown, ChevronUp, Check, Trash2, Plus, ArrowLeftRight, Link2, Maximize2, List, Target, AlertTriangle, Volume2, VolumeX } from 'lucide-react'
+import { X, Pause, Play, ChevronDown, ChevronUp, Check, Trash2, Plus, ArrowLeftRight, Link2, Maximize2, List, Target, AlertTriangle, Volume2, VolumeX, GripVertical, ArrowUpDown } from 'lucide-react'
 import type { WorkoutSlot, PlanDay } from '../../types'
 import { useLandscapeAutoFocus } from '../../hooks/useLandscapeAutoFocus'
+import { useDragReorder } from '../../hooks/useDragReorder'
 import type { ExerciseSpec } from '../../types/program'
 import type { LoggedExerciseActual, LoggedSetActual, WorkoutOutcome } from '../../modules/workout-outcomes/types'
 import { deriveProgressionMode } from '../../modules/workout-outcomes/progressionMode'
@@ -12,7 +13,7 @@ import { usePlanStore } from '../../store/planStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useExerciseHistoryStore } from '../../store/exerciseHistoryStore'
 import { equipmentKindFor, generateWarmups, recentOneRepMax, snapToAchievable, stepAchievable, estimateOneRepMax, type EquipmentLocation } from '../../lib/equipment'
-import { type SetTrackState, type ExerciseTrackState, activeDraftKey, timedTargetSecs, parseWarmupPercentages, warmupRampObject, warmupRepsForIndex, resolveDoubleProgressionTarget, resolveActualReps, missedTargetReps, findNextSet, fmt, parseRestSecs, parseNumericLoad } from './active/trackerHelpers'
+import { type SetTrackState, type ExerciseTrackState, activeDraftKey, timedTargetSecs, parseWarmupPercentages, warmupRampObject, warmupRepsForIndex, resolveDoubleProgressionTarget, resolveActualReps, missedTargetReps, findNextSet, fmt, parseRestSecs, parseNumericLoad, normalizeExerciseOrder, moveInOrder, initialExerciseOrder } from './active/trackerHelpers'
 import { NumberTextField, TimerCol } from './active/TrackerInputs'
 import { findSupersetMisalignments, conformSuperset, type ConformOption } from './active/supersetAlignment'
 import { applyPlatePlan, plateNoteFor, plateLineFor } from './active/platePlan'
@@ -410,6 +411,26 @@ export function ActiveWorkoutTracker({
     })
   })
 
+  // Display order (indices into `exercises`). Reordering during a session only
+  // changes this, so timers, rest and other index-keyed state stay put.
+  const [order, setOrder] = useState<number[]>(() => initialExerciseOrder(
+    exercises.map(ex => ex.exercise),
+    resumeOutcome?.weightsActual?.exercises?.map(e => e.exercise),
+  ))
+  const [reordering, setReordering] = useState(false)
+  // Keep the order a full permutation if exercises are added or a draft restores a different list.
+  const displayOrder = order.length === exercises.length ? order : normalizeExerciseOrder(order, exercises.length)
+  const moveExerciseInOrder = useCallback((from: number, to: number) => {
+    setOrder(prev => moveInOrder(prev, from, to))
+  }, [])
+  const {
+    dragIndex: dragOrderIdx,
+    dropIndex: dropOrderIdx,
+    startDrag: startOrderDrag,
+    moveDrag: moveOrderDrag,
+    endDrag: endOrderDrag,
+  } = useDragReorder(moveExerciseInOrder)
+
   useEffect(() => {
     const raw = window.localStorage.getItem(draftStorageKey)
     if (!raw) {
@@ -452,6 +473,7 @@ export function ActiveWorkoutTracker({
         restOwner?: { exIdx: number; setIdx: number } | null
         activeSetTimer?: { exIdx: number; setIdx: number } | null
         exercises?: ExerciseTrackState[]
+        order?: number[]
       }
       if (draft.draftVersion !== undefined && draft.draftVersion !== DRAFT_VERSION) {
         window.localStorage.removeItem(draftStorageKey)
@@ -489,7 +511,10 @@ export function ActiveWorkoutTracker({
         setActiveSetTimer(draft.activeSetTimer)
         activeSetRef.current = draft.activeSetTimer
       }
-      if (draft.exercises?.length) setExercises(draft.exercises)
+      if (draft.exercises?.length) {
+        setExercises(draft.exercises)
+        setOrder(normalizeExerciseOrder(draft.order, draft.exercises.length))
+      }
       // Re-schedule rest audio if rest was still running when draft was saved
       if (restRunRef.current && restoredRestElapsed != null && restoredRestTarget != null) {
         restWallBaseRef.current = { elapsed: restoredRestElapsed, time: Date.now() }
@@ -524,9 +549,11 @@ export function ActiveWorkoutTracker({
       restOwner: restOwnerRef.current,
       activeSetTimer,
       exercises,
+      order: displayOrder,
     }
     window.localStorage.setItem(draftStorageKey, JSON.stringify(draft))
-  }, [draftStorageKey, workoutElapsed, workoutRunning, restElapsed, restTarget, restRunning, activeSetTimer, exercises])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftStorageKey, workoutElapsed, workoutRunning, restElapsed, restTarget, restRunning, activeSetTimer, exercises, order])
 
   function getAudioContext(): AudioContext | null {
     const AudioContextCtor = window.AudioContext
@@ -1250,11 +1277,14 @@ export function ActiveWorkoutTracker({
         resolvedLoadLbs: null,
       })),
     }
-    setExercises(prev => [
-      ...prev.slice(0, insertAt),
-      newEx,
-      ...prev.slice(insertAt),
-    ])
+    // Append so existing indices (timers, rest owner) stay valid; place it in the display order.
+    const newIdx = exercises.length
+    setExercises(prev => [...prev, newEx])
+    setOrder(() => {
+      const next = [...displayOrder]
+      next.splice(insertAt, 0, newIdx)
+      return next
+    })
     setExercisePicker(null)
   }
 
@@ -1266,9 +1296,9 @@ export function ActiveWorkoutTracker({
     const slotIdx = plan.days[dayIdx].slots.findIndex(s => s.id === slot.id)
     if (slotIdx === -1) return
     const targetSlot = plan.days[dayIdx].slots[slotIdx]
-    // Compute insertion position among work exercises only (exclude warmups)
-    const warmupsBefore = exercises.slice(0, insertAt).filter(ex => ex.isWarmup).length
-    const workExInsertAt = insertAt - warmupsBefore
+    // Insertion position among the plan's work exercises shown before the chosen spot
+    const workExInsertAt = displayOrder.slice(0, insertAt)
+      .filter(i => !exercises[i].isWarmup && !exercises[i].addedDuringWorkout).length
     const currentExercises = targetSlot.exercises ?? []
     const newEx: ExerciseSpec = { exercise: name, sets: 3 }
     const newExercises = [
@@ -1334,11 +1364,16 @@ export function ActiveWorkoutTracker({
     return exercises.slice(0, exIdx).filter(ex => !ex.addedDuringWorkout).length
   }
 
+  /** Routine position for an insert at display position `insertAt`. */
+  function routineInsertIndex(insertAt: number): number {
+    return displayOrder.slice(0, insertAt).filter(i => !exercises[i].addedDuringWorkout).length
+  }
+
   function handlePickerSelect(name: string, insertAt: number, saveToTemplate: boolean) {
     if (!exercisePicker) return
     if (exercisePicker.mode === 'add') {
       if (saveToTemplate) {
-        if (isMobility) onSaveToRoutine?.add(name, routineIndex(insertAt))
+        if (isMobility) onSaveToRoutine?.add(name, routineInsertIndex(insertAt))
         else saveExerciseToTemplate(name, insertAt)
       }
       addExercise(name, insertAt)
@@ -1384,7 +1419,9 @@ export function ActiveWorkoutTracker({
    * has sets left), otherwise the first incomplete set anywhere in the workout.
    */
   function findCurrentSet(): { exIdx: number; setIdx: number } | null {
-    return findNextSet(exercises, manualFocusExIdx)
+    const focusPos = manualFocusExIdx == null ? null : displayOrder.indexOf(manualFocusExIdx)
+    const next = findNextSet(displayOrder.map(i => exercises[i]), focusPos != null && focusPos >= 0 ? focusPos : null)
+    return next && { exIdx: displayOrder[next.exIdx], setIdx: next.setIdx }
   }
 
   // +15 / −15 in the focus-view corners bump rest time: the live target while
@@ -1425,7 +1462,7 @@ export function ActiveWorkoutTracker({
       })),
     }))
 
-    const result: LoggedExerciseActual[] = finalExercises.map((ex, exIdx) => ({
+    const loggedByIdx: LoggedExerciseActual[] = finalExercises.map((ex, exIdx) => ({
       exercise: ex.exercise,
       progressionMode: (ex.progressionMode as LoggedExerciseActual['progressionMode']) ?? 'single',
       sets: ex.sets.map(s => ({
@@ -1441,6 +1478,8 @@ export function ActiveWorkoutTracker({
         ...(s.isTimed ? { isTimed: true } : {}),
       })),
     }))
+    // Log in the order the user arranged (and likely performed) the exercises.
+    const result = displayOrder.map(i => loggedByIdx[i])
 
     onComplete(result, {
       startTime: workoutStartRef.current,
@@ -1843,8 +1882,76 @@ export function ActiveWorkoutTracker({
             <p className="text-xs text-slate-600">No tracked exercises for this workout type.</p>
             <p className="text-xs text-slate-600 mt-2">Tap "Done — Log Workout" when finished.</p>
           </div>
+        ) : reordering ? (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between px-0.5">
+              <p className="text-xs text-slate-400">Drag or use the arrows to change the order.</p>
+              <button
+                onClick={() => setReordering(false)}
+                className="px-3 py-1 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-xs font-semibold transition-colors"
+              >
+                Done
+              </button>
+            </div>
+            {displayOrder.map((exIdx, pos) => {
+              const ex = exercises[exIdx]
+              const ssInfo = ex.supersetGroupId ? supersetGroups.get(ex.supersetGroupId) : undefined
+              const ssColors = ssInfo ? getColorClasses(ssInfo.color) : null
+              const doneSets = ex.sets.filter(s => s.completed).length
+              return (
+                <div
+                  key={exIdx}
+                  data-reorder-index={pos}
+                  className={`relative flex items-center gap-2 rounded-xl border bg-slate-800/60 px-2 py-2 transition-all ${
+                    dragOrderIdx === pos ? 'border-sky-500/50 opacity-60 scale-[0.99]' : ssColors ? ssColors.border : 'border-slate-700'
+                  }`}
+                >
+                  {dragOrderIdx !== null && dropOrderIdx === pos && dropOrderIdx !== dragOrderIdx && (
+                    <div aria-hidden="true" className={`pointer-events-none absolute left-2 right-2 z-10 h-1 rounded-full bg-sky-400 shadow-[0_0_10px_rgba(56,189,248,0.8)] ${dropOrderIdx < dragOrderIdx ? '-top-[4px]' : '-bottom-[4px]'}`} />
+                  )}
+                  <button
+                    type="button"
+                    aria-label={`Drag to reorder ${ex.exercise}`}
+                    className="flex min-h-9 min-w-8 touch-none select-none items-center justify-center rounded-md focus:outline-none focus:ring-2 focus:ring-sky-500/70"
+                    onPointerDown={event => startOrderDrag(pos, event)}
+                    onPointerMove={moveOrderDrag}
+                    onPointerUp={endOrderDrag}
+                    onPointerCancel={endOrderDrag}
+                  >
+                    <GripVertical size={16} className="cursor-grab text-slate-500 active:cursor-grabbing" />
+                  </button>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold text-white truncate">{ex.exercise}</p>
+                    <p className="text-[10px] text-slate-500 truncate">
+                      {doneSets}/{ex.sets.length} sets done
+                      {ssInfo && <span className={ssColors!.text}> · Superset {ssInfo.label}</span>}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => moveExerciseInOrder(pos, pos - 1)}
+                    disabled={pos === 0}
+                    aria-label={`Move ${ex.exercise} up`}
+                    className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-slate-700 disabled:opacity-30 disabled:hover:bg-transparent"
+                  >
+                    <ChevronUp size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => moveExerciseInOrder(pos, pos + 1)}
+                    disabled={pos === displayOrder.length - 1}
+                    aria-label={`Move ${ex.exercise} down`}
+                    className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-slate-700 disabled:opacity-30 disabled:hover:bg-transparent"
+                  >
+                    <ChevronDown size={16} />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
         ) : (
-          exercises.map((ex, exIdx) => {
+          displayOrder.map(exIdx => {
+            const ex = exercises[exIdx]
             const ssInfo = ex.supersetGroupId ? supersetGroups.get(ex.supersetGroupId) : undefined
             const ssColors = ssInfo ? getColorClasses(ssInfo.color) : null
             const isTimedExercise = ex.sets.some(s => s.isTimed)
@@ -2102,13 +2209,26 @@ export function ActiveWorkoutTracker({
           })
         )}
 
-        <button
-          onClick={() => setExercisePicker({ mode: 'add' })}
-          className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed border-slate-700 text-slate-500 text-sm hover:text-slate-200 hover:border-slate-500 transition-colors"
-        >
-          <Plus size={14} />
-          Add exercise
-        </button>
+        {!reordering && (
+          <div className="flex gap-2">
+            <button
+              onClick={() => setExercisePicker({ mode: 'add' })}
+              className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed border-slate-700 text-slate-500 text-sm hover:text-slate-200 hover:border-slate-500 transition-colors"
+            >
+              <Plus size={14} />
+              Add exercise
+            </button>
+            {exercises.length > 1 && (
+              <button
+                onClick={() => { setSupersetPicker(null); setReordering(true) }}
+                className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed border-slate-700 text-slate-500 text-sm hover:text-slate-200 hover:border-slate-500 transition-colors"
+              >
+                <ArrowUpDown size={14} />
+                Reorder
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="flex-shrink-0 px-4 pt-3 pb-[max(calc(env(safe-area-inset-bottom)+8px),24px)] border-t border-slate-800 bg-slate-900 ls:col-start-1 ls:row-start-3 ls:self-end ls:border-t-0 ls:pr-0 ls:pb-[max(calc(env(safe-area-inset-bottom)+8px),16px)]">
@@ -2200,7 +2320,7 @@ export function ActiveWorkoutTracker({
     {exercisePicker && (
       <ExercisePicker
         mode={exercisePicker.mode}
-        exerciseNames={exercises.map(ex => ex.exercise)}
+        exerciseNames={displayOrder.map(i => exercises[i].exercise)}
         canSaveToTemplate={
           (!isMobility || !!onSaveToRoutine) && (
             exercisePicker.mode !== 'replace' ||

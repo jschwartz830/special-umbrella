@@ -204,3 +204,47 @@ export function findNextSet(
   const ei = pick(working, false)
   return { exIdx: ei, setIdx: nextIn(ei) }
 }
+
+/**
+ * Display order for the live tracker: a permutation of exercise indices.
+ * The exercises array itself never moves, so timers, rest owners and other
+ * state keyed by exercise index stay valid while the user reorders the list.
+ */
+export function normalizeExerciseOrder(order: unknown, length: number): number[] {
+  const seen = new Set<number>()
+  const result: number[] = []
+  if (Array.isArray(order)) {
+    for (const i of order) {
+      if (Number.isInteger(i) && i >= 0 && i < length && !seen.has(i)) {
+        seen.add(i)
+        result.push(i)
+      }
+    }
+  }
+  for (let i = 0; i < length; i++) if (!seen.has(i)) result.push(i)
+  return result
+}
+
+/** Moves the entry at display position `from` to display position `to`. */
+export function moveInOrder(order: number[], from: number, to: number): number[] {
+  if (from === to || from < 0 || to < 0 || from >= order.length || to >= order.length) return order
+  const next = [...order]
+  const [moved] = next.splice(from, 1)
+  next.splice(to, 0, moved)
+  return next
+}
+
+/**
+ * Initial display order: the plan's order, or, when resuming a logged
+ * workout, the order the exercises were logged in (unknown names keep
+ * their plan position after the logged ones).
+ */
+export function initialExerciseOrder(names: string[], loggedNames?: string[]): number[] {
+  const identity = names.map((_, i) => i)
+  if (!loggedNames?.length) return identity
+  const rank = (name: string) => {
+    const r = loggedNames.indexOf(name)
+    return r === -1 ? loggedNames.length : r
+  }
+  return identity.sort((a, b) => rank(names[a]) - rank(names[b]) || a - b)
+}
