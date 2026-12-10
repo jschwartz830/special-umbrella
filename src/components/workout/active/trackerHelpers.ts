@@ -248,3 +248,40 @@ export function initialExerciseOrder(names: string[], loggedNames?: string[]): n
   }
   return identity.sort((a, b) => rank(names[a]) - rank(names[b]) || a - b)
 }
+
+/**
+ * Stable superset letters. Groups keep the letter they were given; groups
+ * without one (in the order given) take the lowest letter not in use.
+ * Letters are never derived from list position alone, so creating a group
+ * above existing ones can't relabel them.
+ */
+export function assignSupersetLabels(groupIds: string[], existing: Record<string, string>): Record<string, string> {
+  const ids = [...new Set(groupIds)]
+  const result: Record<string, string> = {}
+  const used = new Set<string>()
+  for (const id of ids) {
+    const label = existing[id]
+    if (label && !used.has(label)) {
+      result[id] = label
+      used.add(label)
+    }
+  }
+  for (const id of ids) {
+    if (result[id]) continue
+    let n = 0
+    while (used.has(supersetLetter(n))) n++
+    result[id] = supersetLetter(n)
+    used.add(result[id])
+  }
+  return result
+}
+
+/** 0 → A, 25 → Z, 26 → AA. */
+export function supersetLetter(n: number): string {
+  return n < 26 ? String.fromCharCode(65 + n) : supersetLetter(Math.floor(n / 26) - 1) + String.fromCharCode(65 + (n % 26))
+}
+
+/** Index of a superset letter (A → 0), for picking its color. */
+export function supersetLetterIndex(label: string): number {
+  return [...label].reduce((acc, ch) => acc * 26 + (ch.charCodeAt(0) - 64), 0) - 1
+}

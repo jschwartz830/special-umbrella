@@ -13,7 +13,7 @@ import { usePlanStore } from '../../store/planStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useExerciseHistoryStore } from '../../store/exerciseHistoryStore'
 import { equipmentKindFor, generateWarmups, recentOneRepMax, snapToAchievable, stepAchievable, estimateOneRepMax, type EquipmentLocation } from '../../lib/equipment'
-import { type SetTrackState, type ExerciseTrackState, activeDraftKey, timedTargetSecs, parseWarmupPercentages, warmupRampObject, warmupRepsForIndex, resolveDoubleProgressionTarget, resolveActualReps, missedTargetReps, findNextSet, fmt, parseRestSecs, parseNumericLoad, normalizeExerciseOrder, moveInOrder, initialExerciseOrder } from './active/trackerHelpers'
+import { type SetTrackState, type ExerciseTrackState, activeDraftKey, timedTargetSecs, parseWarmupPercentages, warmupRampObject, warmupRepsForIndex, resolveDoubleProgressionTarget, resolveActualReps, missedTargetReps, findNextSet, fmt, parseRestSecs, parseNumericLoad, normalizeExerciseOrder, moveInOrder, initialExerciseOrder, assignSupersetLabels, supersetLetterIndex } from './active/trackerHelpers'
 import { NumberTextField, TimerCol } from './active/TrackerInputs'
 import { findSupersetMisalignments, conformSuperset, type ConformOption } from './active/supersetAlignment'
 import { applyPlatePlan, plateNoteFor, plateLineFor } from './active/platePlan'
@@ -418,6 +418,10 @@ export function ActiveWorkoutTracker({
     resumeOutcome?.weightsActual?.exercises?.map(e => e.exercise),
   ))
   const [reordering, setReordering] = useState(false)
+  // Fixed letter per superset group, so creating or reordering groups never relabels others.
+  const [supersetLabels, setSupersetLabels] = useState<Record<string, string>>(() => assignSupersetLabels(
+    exercises.flatMap(ex => ex.supersetGroupId ? [ex.supersetGroupId] : []), {},
+  ))
   // Keep the order a full permutation if exercises are added or a draft restores a different list.
   const displayOrder = order.length === exercises.length ? order : normalizeExerciseOrder(order, exercises.length)
   const moveExerciseInOrder = useCallback((from: number, to: number) => {
@@ -474,6 +478,7 @@ export function ActiveWorkoutTracker({
         activeSetTimer?: { exIdx: number; setIdx: number } | null
         exercises?: ExerciseTrackState[]
         order?: number[]
+        supersetLabels?: Record<string, string>
       }
       if (draft.draftVersion !== undefined && draft.draftVersion !== DRAFT_VERSION) {
         window.localStorage.removeItem(draftStorageKey)
@@ -514,6 +519,7 @@ export function ActiveWorkoutTracker({
       if (draft.exercises?.length) {
         setExercises(draft.exercises)
         setOrder(normalizeExerciseOrder(draft.order, draft.exercises.length))
+        if (draft.supersetLabels) setSupersetLabels(draft.supersetLabels)
       }
       // Re-schedule rest audio if rest was still running when draft was saved
       if (restRunRef.current && restoredRestElapsed != null && restoredRestTarget != null) {
@@ -550,10 +556,11 @@ export function ActiveWorkoutTracker({
       activeSetTimer,
       exercises,
       order: displayOrder,
+      supersetLabels,
     }
     window.localStorage.setItem(draftStorageKey, JSON.stringify(draft))
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftStorageKey, workoutElapsed, workoutRunning, restElapsed, restTarget, restRunning, activeSetTimer, exercises, order])
+  }, [draftStorageKey, workoutElapsed, workoutRunning, restElapsed, restTarget, restRunning, activeSetTimer, exercises, order, supersetLabels])
 
   function getAudioContext(): AudioContext | null {
     const AudioContextCtor = window.AudioContext
@@ -925,17 +932,17 @@ export function ActiveWorkoutTracker({
   const SUPERSET_COLORS = ['amber', 'sky', 'purple', 'emerald', 'rose', 'orange'] as const
   type SupersetColor = typeof SUPERSET_COLORS[number]
 
+  // Groups in use, in on-screen order, each with its fixed letter.
   const supersetGroups = useMemo(() => {
+    const ids = displayOrder.flatMap(i => exercises[i]?.supersetGroupId ? [exercises[i].supersetGroupId!] : [])
+    const labels = assignSupersetLabels(ids, supersetLabels)
     const map = new Map<string, { label: string; color: SupersetColor }>()
-    exercises.forEach(ex => {
-      if (ex.supersetGroupId && !map.has(ex.supersetGroupId)) {
-        const idx = map.size % SUPERSET_COLORS.length
-        const label = String.fromCharCode(65 + map.size) // A, B, C...
-        map.set(ex.supersetGroupId, { label, color: SUPERSET_COLORS[idx] })
-      }
-    })
+    for (const id of new Set(ids)) {
+      map.set(id, { label: labels[id], color: SUPERSET_COLORS[supersetLetterIndex(labels[id]) % SUPERSET_COLORS.length] })
+    }
     return map
-  }, [exercises])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exercises, order, supersetLabels])
 
   const misalignments = useMemo(() => findSupersetMisalignments(exercises)
     .map(m => ({ ...m, key: `${m.groupId}:${m.warmups.join(',')}:${m.working.join(',')}` }))
@@ -957,6 +964,9 @@ export function ActiveWorkoutTracker({
 
   function createAndAssignSuperset(exIdx: number) {
     const newId = `ss_${Date.now()}`
+    // Freeze the letters on screen now, then give the new group the lowest free one.
+    const current = Object.fromEntries([...supersetGroups].map(([id, info]) => [id, info.label]))
+    setSupersetLabels(assignSupersetLabels([...supersetGroups.keys(), newId], current))
     assignSuperset(exIdx, newId)
   }
 
@@ -2038,6 +2048,7 @@ export function ActiveWorkoutTracker({
                   )}
                   {Array.from(supersetGroups.entries())
                     .filter(([id]) => id !== ex.supersetGroupId)
+                    .sort(([, a], [, b]) => supersetLetterIndex(a.label) - supersetLetterIndex(b.label))
                     .map(([id, info]) => {
                       const c = getColorClasses(info.color)
                       return (
