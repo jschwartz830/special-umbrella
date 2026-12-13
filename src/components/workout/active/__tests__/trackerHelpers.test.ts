@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { missedTargetReps, findNextSet, timedTargetSecs, type SetTrackState } from '../trackerHelpers'
+import { missedTargetReps, findNextSet, timedTargetSecs, doubleProgressionLoadUp, type SetTrackState } from '../trackerHelpers'
 
 describe('missedTargetReps', () => {
   it('flags a numeric target that was not reached', () => {
@@ -99,5 +99,15 @@ describe('timedTargetSecs', () => {
     expect(timedTargetSecs({ isTimed: false, actualReps: 10, targetReps: 10 })).toBeNull()
     expect(timedTargetSecs({ isTimed: true, actualReps: null, targetReps: '30-45' })).toBeNull()
     expect(timedTargetSecs({ isTimed: true, actualReps: 0, targetReps: 45 })).toBeNull()
+  })
+})
+
+describe('doubleProgressionLoadUp', () => {
+  it('bumps load only when last session hit the top of the range', () => {
+    expect(doubleProgressionLoadUp('10-12', 12)).toBe(true)
+    expect(doubleProgressionLoadUp('10-12', 13)).toBe(true)
+    expect(doubleProgressionLoadUp('10-12', 11)).toBe(false)
+    expect(doubleProgressionLoadUp('10-12', null)).toBe(false)
+    expect(doubleProgressionLoadUp(10, 12)).toBe(false)
   })
 })

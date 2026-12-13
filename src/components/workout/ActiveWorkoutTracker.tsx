@@ -13,7 +13,7 @@ import { usePlanStore } from '../../store/planStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useExerciseHistoryStore } from '../../store/exerciseHistoryStore'
 import { equipmentKindFor, generateWarmups, recentOneRepMax, snapToAchievable, stepAchievable, estimateOneRepMax, type EquipmentLocation } from '../../lib/equipment'
-import { type SetTrackState, type ExerciseTrackState, activeDraftKey, timedTargetSecs, parseWarmupPercentages, warmupRampObject, warmupRepsForIndex, resolveDoubleProgressionTarget, resolveActualReps, missedTargetReps, findNextSet, fmt, parseRestSecs, parseNumericLoad, normalizeExerciseOrder, moveInOrder, initialExerciseOrder, pushExerciseToEnd, assignSupersetLabels, supersetLetterIndex } from './active/trackerHelpers'
+import { type SetTrackState, type ExerciseTrackState, activeDraftKey, timedTargetSecs, parseWarmupPercentages, warmupRampObject, warmupRepsForIndex, resolveDoubleProgressionTarget, doubleProgressionLoadUp, resolveActualReps, missedTargetReps, findNextSet, fmt, parseRestSecs, parseNumericLoad, normalizeExerciseOrder, moveInOrder, initialExerciseOrder, pushExerciseToEnd, assignSupersetLabels, supersetLetterIndex } from './active/trackerHelpers'
 import { NumberTextField, TimerCol } from './active/TrackerInputs'
 import { findSupersetMisalignments, conformSuperset, type ConformOption } from './active/supersetAlignment'
 import { applyPlatePlan, plateNoteFor, plateLineFor } from './active/platePlan'
@@ -367,6 +367,16 @@ export function ActiveWorkoutTracker({
         }
       }
 
+      // Last session's load for a work set, carried forward — one equipment step heavier
+      // when double progression topped out the rep range (reps reset to the bottom).
+      const carriedLoad = (prev: LoggedSetActual | undefined, reps: number | string | null | undefined): number | null => {
+        const load = snap(prev?.actualLoad)
+        if (load == null || load <= 0) return load
+        return isDouble && doubleProgressionLoadUp(reps, prev?.actualReps)
+          ? stepAchievable(load, 1, kind, equipmentProfile)
+          : load
+      }
+
       let sets: SetTrackState[]
       if (Array.isArray(ex.sets) && ex.sets.length > 0) {
         const workSets = ex.sets.map((s, i) => {
@@ -379,7 +389,7 @@ export function ActiveWorkoutTracker({
             actualReps: base.actualReps ?? prev?.actualReps ?? null,
             // A program-variable load (e.g. `squat`) is the source of truth so progression shows
             // up; fixed or missing loads carry last session's weight forward.
-            actualLoad: (isVarLoad(s.load ?? ex.load) ? base.resolvedLoadLbs : null) ?? snap(prev?.actualLoad) ?? base.actualLoad,
+            actualLoad: (isVarLoad(s.load ?? ex.load) ? base.resolvedLoadLbs : null) ?? carriedLoad(prev, s.reps ?? ex.reps) ?? base.actualLoad,
           }
         })
         sets = applyPlatePlan([...warmupSets, ...workSets], kind, equipmentProfile)
@@ -393,7 +403,7 @@ export function ActiveWorkoutTracker({
             actualReps: base.actualReps ?? prev?.actualReps ?? null,
             // A program-variable load (e.g. `squat`) is the source of truth so progression shows
             // up; fixed or missing loads carry last session's weight forward.
-            actualLoad: (isVarLoad(ex.load) ? base.resolvedLoadLbs : null) ?? snap(prev?.actualLoad) ?? base.actualLoad,
+            actualLoad: (isVarLoad(ex.load) ? base.resolvedLoadLbs : null) ?? carriedLoad(prev, ex.reps) ?? base.actualLoad,
           }
         })
         sets = applyPlatePlan([...warmupSets, ...workSets], kind, equipmentProfile)

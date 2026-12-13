@@ -79,6 +79,18 @@ export function resolveDoubleProgressionTarget(
   return Math.min(prevReps + 1, high)
 }
 
+/**
+ * Double progression: true when last session's set reached the top of the rep range,
+ * so today's set resets to the bottom of the range and the load should go up a step.
+ */
+export function doubleProgressionLoadUp(
+  reps: number | string | null | undefined,
+  prevReps: number | null | undefined,
+): boolean {
+  const range = parseRepRange(reps)
+  return range != null && prevReps != null && prevReps >= range.high
+}
+
 export function resolveActualReps(actualReps: number | null, targetReps: number | string | null): number | null {
   if (typeof actualReps === 'number') return actualReps
   if (typeof targetReps === 'number') return targetReps
