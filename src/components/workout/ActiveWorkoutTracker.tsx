@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
-import { X, Pause, Play, ChevronDown, ChevronUp, Check, Trash2, Plus, ArrowLeftRight, Link2, Maximize2, List, Target, AlertTriangle, Volume2, VolumeX, GripVertical, ArrowUpDown } from 'lucide-react'
+import { X, Pause, Play, ChevronDown, ChevronUp, Check, Trash2, Plus, ArrowLeftRight, Link2, Maximize2, List, Target, AlertTriangle, Volume2, VolumeX, GripVertical, ArrowUpDown, SkipForward } from 'lucide-react'
 import type { WorkoutSlot, PlanDay } from '../../types'
 import { useLandscapeAutoFocus } from '../../hooks/useLandscapeAutoFocus'
 import { useDragReorder } from '../../hooks/useDragReorder'
@@ -13,7 +13,7 @@ import { usePlanStore } from '../../store/planStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useExerciseHistoryStore } from '../../store/exerciseHistoryStore'
 import { equipmentKindFor, generateWarmups, recentOneRepMax, snapToAchievable, stepAchievable, estimateOneRepMax, type EquipmentLocation } from '../../lib/equipment'
-import { type SetTrackState, type ExerciseTrackState, activeDraftKey, timedTargetSecs, parseWarmupPercentages, warmupRampObject, warmupRepsForIndex, resolveDoubleProgressionTarget, resolveActualReps, missedTargetReps, findNextSet, fmt, parseRestSecs, parseNumericLoad, normalizeExerciseOrder, moveInOrder, initialExerciseOrder, assignSupersetLabels, supersetLetterIndex } from './active/trackerHelpers'
+import { type SetTrackState, type ExerciseTrackState, activeDraftKey, timedTargetSecs, parseWarmupPercentages, warmupRampObject, warmupRepsForIndex, resolveDoubleProgressionTarget, resolveActualReps, missedTargetReps, findNextSet, fmt, parseRestSecs, parseNumericLoad, normalizeExerciseOrder, moveInOrder, initialExerciseOrder, pushExerciseToEnd, assignSupersetLabels, supersetLetterIndex } from './active/trackerHelpers'
 import { NumberTextField, TimerCol } from './active/TrackerInputs'
 import { findSupersetMisalignments, conformSuperset, type ConformOption } from './active/supersetAlignment'
 import { applyPlatePlan, plateNoteFor, plateLineFor } from './active/platePlan'
@@ -1151,8 +1151,14 @@ export function ActiveWorkoutTracker({
   }
 
   function deleteSet(exIdx: number, setIdx: number) {
-    const key = `${exIdx}-${setIdx}`
-    setRevealedSets(prev => { const n = new Set(prev); n.delete(key); return n })
+    // Rows are keyed by set index, so after the delete the next set reuses this
+    // row's DOM node. Clear the swipe offset (set imperatively) and any revealed
+    // state for this exercise, or the next set shows up shifted left.
+    const prefix = `${exIdx}-`
+    swipeRowRefs.current.forEach((el, k) => {
+      if (k.startsWith(prefix)) { el.style.transition = ''; el.style.transform = '' }
+    })
+    setRevealedSets(prev => new Set([...prev].filter(k => !k.startsWith(prefix))))
     // Clear active set timer if it pointed at or after the deleted index
     const active = activeSetRef.current
     if (active && active.exIdx === exIdx && active.setIdx >= setIdx) {
@@ -1559,6 +1565,18 @@ export function ActiveWorkoutTracker({
 
     const restOver = restTarget != null && restElapsed != null && restElapsed >= restTarget
 
+    // "Do later": push the current exercise (with its superset partners) to the
+    // end of the order, e.g. when its equipment is taken. Only offered between
+    // sets and when something else is still left to do.
+    const curGroup = curEx?.supersetGroupId
+    const canDoLater = cur != null && !performing && exercises.some((ex, i) =>
+      i !== cur.exIdx && !(curGroup && ex.supersetGroupId === curGroup) && ex.sets.some(st => !st.completed))
+    const doLater = () => {
+      if (!cur) return
+      setOrder(prev => pushExerciseToEnd(normalizeExerciseOrder(prev, exercises.length), exercises, cur.exIdx))
+      setManualFocusExIdx(null)
+    }
+
     return (
       <div className="fixed inset-0 z-50 bg-slate-900 flex flex-col">
         {switchCueBanner}
@@ -1645,6 +1663,16 @@ export function ActiveWorkoutTracker({
                   ? 'Warmup set'
                   : `Set ${curWorkNumber} of ${totalWork}`}
               </p>
+              {canDoLater && (
+                <button
+                  onClick={doLater}
+                  className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-slate-700 bg-slate-800/60 text-xs font-medium text-slate-300 active:bg-slate-700 transition-colors"
+                  title="Equipment busy? Move this exercise to the end"
+                >
+                  <SkipForward size={12} />
+                  Do later
+                </button>
+              )}
             </div>
 
             {/* Set data: last / target + entry */}

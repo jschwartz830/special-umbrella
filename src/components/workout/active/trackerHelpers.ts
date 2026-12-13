@@ -235,6 +235,21 @@ export function moveInOrder(order: number[], from: number, to: number): number[]
 }
 
 /**
+ * Pushes an exercise (and its superset partners, so the group stays together)
+ * to the end of the display order, keeping their relative order. Used to skip
+ * an exercise for now, e.g. when its equipment is taken.
+ */
+export function pushExerciseToEnd(
+  order: number[],
+  exercises: Pick<ExerciseTrackState, 'supersetGroupId'>[],
+  exIdx: number,
+): number[] {
+  const groupId = exercises[exIdx]?.supersetGroupId
+  const moving = (i: number) => i === exIdx || (!!groupId && exercises[i]?.supersetGroupId === groupId)
+  return [...order.filter(i => !moving(i)), ...order.filter(moving)]
+}
+
+/**
  * Initial display order: the plan's order, or, when resuming a logged
  * workout, the order the exercises were logged in (unknown names keep
  * their plan position after the logged ones).

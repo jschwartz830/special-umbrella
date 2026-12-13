@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { normalizeExerciseOrder, moveInOrder, initialExerciseOrder } from '../trackerHelpers'
+import { normalizeExerciseOrder, moveInOrder, initialExerciseOrder, pushExerciseToEnd } from '../trackerHelpers'
 
 describe('normalizeExerciseOrder', () => {
   it('keeps a valid permutation', () => {
@@ -38,5 +38,20 @@ describe('initialExerciseOrder', () => {
 
   it('follows the logged order, keeping unknown names in plan order at the end', () => {
     expect(initialExerciseOrder(['A', 'B', 'C', 'D'], ['C', 'A'])).toEqual([2, 0, 1, 3])
+  })
+})
+
+describe('pushExerciseToEnd', () => {
+  it('moves a lone exercise to the end', () => {
+    expect(pushExerciseToEnd([0, 1, 2, 3], [{}, {}, {}, {}], 1)).toEqual([0, 2, 3, 1])
+  })
+
+  it('moves the whole superset group, keeping its order', () => {
+    const ex = [{}, { supersetGroupId: 'g' }, { supersetGroupId: 'g' }, {}]
+    expect(pushExerciseToEnd([2, 1, 0, 3], ex, 1)).toEqual([0, 3, 2, 1])
+  })
+
+  it('is a no-op for the last exercise', () => {
+    expect(pushExerciseToEnd([0, 1, 2], [{}, {}, {}], 2)).toEqual([0, 1, 2])
   })
 })
