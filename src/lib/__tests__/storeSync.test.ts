@@ -17,7 +17,7 @@ vi.mock('zustand/middleware', () => ({
 }))
 
 const mockGetUser = vi.fn()
-const mockUpsert = vi.fn()
+const mockWrite = vi.fn()
 const mockEq = vi.fn()
 const mockFrom = vi.fn()
 
@@ -62,16 +62,33 @@ function makeFakeWindow() {
   }
 }
 
+async function write(row: Record<string, unknown>) {
+  const { error } = await mockWrite(row)
+  return { data: error ? null : [{ updated_at: row.updated_at }], error }
+}
+
 let fakeWindow: ReturnType<typeof makeFakeWindow>
 
 beforeEach(() => {
   vi.clearAllMocks()
   __resetSyncStateForTests()
+  // Inserts and conditional updates both land in mockWrite({ store_name, data, updated_at }).
   mockFrom.mockImplementation(() => ({
-    upsert: mockUpsert,
+    insert: (row: Record<string, unknown>) => ({ select: () => write(row) }),
+    update: (patch: Record<string, unknown>) => {
+      const row = { ...patch }
+      const chain = {
+        eq: (column: string, value: unknown) => {
+          if (column !== 'updated_at') row[column] = value
+          return chain
+        },
+        select: () => write(row),
+      }
+      return chain
+    },
     select: () => ({ eq: mockEq }),
   }))
-  mockUpsert.mockResolvedValue({ error: null })
+  mockWrite.mockResolvedValue({ error: null })
 
   // Reset only the fields these tests touch — the stores are real global
   // singletons shared across the whole file.
@@ -106,7 +123,7 @@ describe('syncOnLogin', () => {
 
     await syncOnLogin()
 
-    const pushedStoreNames = mockUpsert.mock.calls.map(([arg]) => arg.store_name)
+    const pushedStoreNames = mockWrite.mock.calls.map(([arg]) => arg.store_name)
     expect(pushedStoreNames.sort()).toEqual(
       [
         'wpt_exercise_history',
@@ -126,7 +143,7 @@ describe('syncOnLogin', () => {
 
     await syncOnLogin()
 
-    expect(mockUpsert).not.toHaveBeenCalled()
+    expect(mockWrite).not.toHaveBeenCalled()
     expect(useHistoryStore.getState().entries).toEqual([])
   })
 
@@ -146,7 +163,7 @@ describe('syncOnLogin', () => {
 
     // No local rows existed, so this is the hydrate branch, not the
     // first-login push branch — nothing should be pushed back up.
-    expect(mockUpsert).not.toHaveBeenCalled()
+    expect(mockWrite).not.toHaveBeenCalled()
     expect(useSettingsStore.getState().startDelaySeconds).toBe(30)
     expect(useSettingsStore.getState().autoAdvanceSegments).toBe(true)
   })
@@ -309,7 +326,7 @@ describe('subscribeStores', () => {
       error: null,
     })
     await syncOnLogin()
-    mockUpsert.mockClear()
+    mockWrite.mockClear()
   })
 
   it('debounces rapid successive changes to the same store into a single push', async () => {
@@ -322,7 +339,7 @@ describe('subscribeStores', () => {
     useHistoryStore.setState({ overrides: [] }) // resets the 1500ms debounce window
     await vi.advanceTimersByTimeAsync(1500)
 
-    const historyPushes = mockUpsert.mock.calls.filter(([arg]) => arg.store_name === 'wpt_history')
+    const historyPushes = mockWrite.mock.calls.filter(([arg]) => arg.store_name === 'wpt_history')
     expect(historyPushes).toHaveLength(1)
 
     unsubscribe()
@@ -336,7 +353,7 @@ describe('subscribeStores', () => {
     useHistoryStore.setState({ entries: [] })
     await vi.advanceTimersByTimeAsync(1500)
 
-    expect(mockUpsert).not.toHaveBeenCalled()
+    expect(mockWrite).not.toHaveBeenCalled()
 
     unsubscribe()
   })
@@ -351,12 +368,12 @@ describe('subscribeStores', () => {
     fakeWindow.fire('beforeunload')
     await vi.advanceTimersByTimeAsync(0)
 
-    const historyPushes = mockUpsert.mock.calls.filter(([arg]) => arg.store_name === 'wpt_history')
+    const historyPushes = mockWrite.mock.calls.filter(([arg]) => arg.store_name === 'wpt_history')
     expect(historyPushes).toHaveLength(1)
 
     // The debounced timer must not also fire and double-push.
     await vi.advanceTimersByTimeAsync(2000)
-    expect(mockUpsert.mock.calls.filter(([arg]) => arg.store_name === 'wpt_history')).toHaveLength(1)
+    expect(mockWrite.mock.calls.filter(([arg]) => arg.store_name === 'wpt_history')).toHaveLength(1)
 
     unsubscribe()
   })
@@ -370,7 +387,7 @@ describe('subscribeStores', () => {
     unsubscribe()
     await vi.advanceTimersByTimeAsync(2000)
 
-    expect(mockUpsert).not.toHaveBeenCalled()
+    expect(mockWrite).not.toHaveBeenCalled()
   })
 
   it('removes the beforeunload listener on unsubscribe', () => {
@@ -386,7 +403,7 @@ describe('offline resilience and conflicts', () => {
   const T0 = '2026-01-01T00:00:00Z'
 
   function historyPushes() {
-    return mockUpsert.mock.calls.filter(([arg]) => arg.store_name === 'wpt_history')
+    return mockWrite.mock.calls.filter(([arg]) => arg.store_name === 'wpt_history')
   }
 
   async function loginWithHistoryRow(updatedAt: string, data: Record<string, unknown> = { entries: [], overrides: [], extraEntries: [] }) {
@@ -400,7 +417,7 @@ describe('offline resilience and conflicts', () => {
     await loginWithHistoryRow(T0)
     const unsubscribe = subscribeStores()
 
-    mockUpsert.mockResolvedValueOnce({ error: { message: 'timeout' } })
+    mockWrite.mockResolvedValueOnce({ error: { message: 'timeout' } })
     useHistoryStore.setState({ overrides: [] })
     await vi.advanceTimersByTimeAsync(1500)
     expect(historyPushes()).toHaveLength(1)
@@ -420,12 +437,12 @@ describe('offline resilience and conflicts', () => {
     const unsubscribe = subscribeStores()
 
     // Change made, but the app is killed before the push lands.
-    mockUpsert.mockResolvedValue({ error: { message: 'offline' } })
+    mockWrite.mockResolvedValue({ error: { message: 'offline' } })
     useHistoryStore.setState({ extraEntries: [{ id: 'local-1' } as never] })
     await vi.advanceTimersByTimeAsync(1500)
     unsubscribe()
-    mockUpsert.mockResolvedValue({ error: null })
-    mockUpsert.mockClear()
+    mockWrite.mockResolvedValue({ error: null })
+    mockWrite.mockClear()
 
     // Next launch: cloud row is unchanged since our last sync.
     await loginWithHistoryRow(T0)
@@ -435,48 +452,47 @@ describe('offline resilience and conflicts', () => {
     expect(historyPushes()[0][0].data.extraEntries).toEqual([{ id: 'local-1' }])
   })
 
-  it('takes newer cloud data and backs up conflicting local changes', async () => {
+  /** Log `mine` locally while offline, then relaunch with `theirs` written by another device at `cloudAt`. */
+  async function conflictingLaunch(now: string, mine: unknown, theirs: unknown, cloudAt: string) {
     vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-01-02T00:00:00Z'))
+    vi.setSystemTime(new Date(now))
     await loginWithHistoryRow(T0)
     const unsubscribe = subscribeStores()
-    mockUpsert.mockResolvedValue({ error: { message: 'offline' } })
-    useHistoryStore.setState({ extraEntries: [{ id: 'local-1' } as never] })
+    mockWrite.mockResolvedValue({ error: { message: 'offline' } })
+    useHistoryStore.setState({ extraEntries: [mine as never] })
     await vi.advanceTimersByTimeAsync(1500)
     unsubscribe()
-    mockUpsert.mockResolvedValue({ error: null })
+    mockWrite.mockResolvedValue({ error: null })
+    mockWrite.mockClear()
+    await loginWithHistoryRow(cloudAt, { entries: [], overrides: [], extraEntries: [theirs] })
+  }
 
-    // Another device wrote after our local edit.
-    await loginWithHistoryRow('2026-01-03T00:00:00Z', {
-      entries: [], overrides: [], extraEntries: [{ id: 'remote-1', source: 'history' }],
-    })
+  function backedUpNotes() {
+    const stores = getConflictBackup()?.stores as { wpt_history: { extraEntries: { notes: string }[] } } | undefined
+    return stores?.wpt_history.extraEntries.map(e => e.notes)
+  }
 
-    expect(useHistoryStore.getState().extraEntries.map(e => e.id)).toEqual(['remote-1'])
-    const backup = getConflictBackup()
-    expect((backup?.stores.wpt_history as { extraEntries: { id: string }[] }).extraEntries[0].id).toBe('local-1')
+  it('merges different items added on both devices, without a conflict backup', async () => {
+    await conflictingLaunch('2026-01-02T00:00:00Z', { id: 'local-1' }, { id: 'remote-1' }, '2026-01-03T00:00:00Z')
+
+    expect(useHistoryStore.getState().extraEntries.map(e => e.id).sort()).toEqual(['local-1', 'remote-1'])
+    expect(historyPushes()).toHaveLength(1)
+    expect(getConflictBackup()).toBeNull()
   })
 
-  it('keeps newer local changes and backs up the older cloud copy', async () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-01-05T00:00:00Z'))
-    await loginWithHistoryRow(T0)
-    const unsubscribe = subscribeStores()
-    mockUpsert.mockResolvedValue({ error: { message: 'offline' } })
-    useHistoryStore.setState({ extraEntries: [{ id: 'local-1' } as never] })
-    await vi.advanceTimersByTimeAsync(1500)
-    unsubscribe()
-    mockUpsert.mockResolvedValue({ error: null })
-    mockUpsert.mockClear()
+  it('takes the newer cloud version of an item both devices changed and backs up the local one', async () => {
+    await conflictingLaunch('2026-01-02T00:00:00Z', { id: 'x', notes: 'mine' }, { id: 'x', notes: 'theirs' }, '2026-01-03T00:00:00Z')
 
-    // Another device wrote, but before our local edit.
-    await loginWithHistoryRow('2026-01-03T00:00:00Z', {
-      entries: [], overrides: [], extraEntries: [{ id: 'remote-1' }],
-    })
+    expect(useHistoryStore.getState().extraEntries.map(e => e.notes)).toEqual(['theirs'])
+    expect(backedUpNotes()).toEqual(['mine'])
+  })
 
-    expect(useHistoryStore.getState().extraEntries).toEqual([{ id: 'local-1' }])
+  it('keeps the newer local version of an item both devices changed and backs up the cloud one', async () => {
+    await conflictingLaunch('2026-01-05T00:00:00Z', { id: 'x', notes: 'mine' }, { id: 'x', notes: 'theirs' }, '2026-01-03T00:00:00Z')
+
+    expect(useHistoryStore.getState().extraEntries.map(e => e.notes)).toEqual(['mine'])
     expect(historyPushes()).toHaveLength(1)
-    const backup = getConflictBackup()
-    expect((backup?.stores.wpt_history as { extraEntries: { id: string }[] }).extraEntries[0].id).toBe('remote-1')
+    expect(backedUpNotes()).toEqual(['theirs'])
   })
 
   it('does not push before a pull has succeeded (offline at launch)', async () => {
@@ -488,14 +504,14 @@ describe('offline resilience and conflicts', () => {
 
     useHistoryStore.setState({ extraEntries: [{ id: 'offline-1' } as never] })
     await vi.advanceTimersByTimeAsync(1500)
-    expect(mockUpsert).not.toHaveBeenCalled()
+    expect(mockWrite).not.toHaveBeenCalled()
 
     // Connectivity returns: the retry pulls first, then pushes the dirty store.
     mockEq.mockResolvedValue({ data: [{ store_name: 'wpt_history', data: { entries: [] }, updated_at: T0 }], error: null })
     fakeWindow.fire('online')
     await vi.advanceTimersByTimeAsync(0)
 
-    expect(useHistoryStore.getState().extraEntries).toEqual([{ id: 'offline-1' }])
+    expect(useHistoryStore.getState().extraEntries.map(e => e.id)).toEqual(['offline-1'])
     expect(historyPushes()).toHaveLength(1)
 
     unsubscribe()

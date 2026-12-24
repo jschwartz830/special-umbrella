@@ -87,7 +87,7 @@ export function SyncBackupSettings() {
       {showConflict && (
         <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 space-y-2 text-sm">
           <p className="text-amber-200">
-            This device and another one both changed your data before syncing. The newest changes were kept,
+            This device and another one both changed the same item before syncing. The newest version was kept,
             and a copy of the other version was saved.
           </p>
           <div className="flex gap-2">

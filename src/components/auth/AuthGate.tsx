@@ -25,21 +25,18 @@ export function AuthGate({ children }: Props) {
   useEffect(() => {
     if (!user) return
     let cancelled = false
-    let unsubscribeStores: (() => void) | undefined
+    // Subscribe before the first pull, so edits made while it is in flight are
+    // tracked as unsynced and merged instead of being overwritten by cloud data.
+    const unsubscribeStores = subscribeStores()
 
     syncOnLogin().then(() => {
-      // Guard: if the component unmounted or user changed while syncOnLogin was
-      // in-flight, don't create subscriptions that will never be cleaned up.
-      if (!cancelled) {
-        unsubscribeStores = subscribeStores()
-        // After subscribing, so the converted plan is pushed back to the cloud copy
-        upgradeLegacyPlans()
-      }
+      // After the pull, so the converted plan is pushed back to the cloud copy
+      if (!cancelled) upgradeLegacyPlans()
     })
 
     return () => {
       cancelled = true
-      unsubscribeStores?.()
+      unsubscribeStores()
     }
   }, [user])
 
