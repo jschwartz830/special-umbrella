@@ -13,6 +13,7 @@ import {
   Trophy,
   ChevronDown,
   ChevronUp,
+  ChevronRight,
   Zap,
   Clock,
 } from 'lucide-react'
@@ -35,6 +36,7 @@ import { getPlansWithHistory, hasPlanHistory } from '../lib/historyScope'
 import { useExerciseHistoryStore } from '../store/exerciseHistoryStore'
 import { useSettingsStore } from '../store/settingsStore'
 import { DayOfWeekSection } from '../components/history/DayOfWeekSection'
+import { ExerciseProgressModal } from '../components/history/ExerciseProgressModal'
 import { completionStateToAction } from '../modules/workout-outcomes/types'
 import type { ActionType, HistoryEntry, ExtraWorkoutEntry, WorkoutType, PlanDay } from '../types'
 import type { WorkoutOutcome } from '../modules/workout-outcomes/types'
@@ -574,7 +576,11 @@ export function HistoryPage() {
       </div>
 
       {personalRecords.length > 0 && (
-        <PersonalRecordsSection records={personalRecords} />
+        <PersonalRecordsSection
+          records={personalRecords}
+          planId={filterPlanId === 'all' ? null : filterPlanId}
+          today={today}
+        />
       )}
 
       {weeklyBreakdown.length > 0 && (
@@ -1093,8 +1099,13 @@ function StatTile({ label, value, suffix }: { label: string; value: number; suff
   )
 }
 
-function PersonalRecordsSection({ records }: { records: PersonalRecord[] }) {
+function PersonalRecordsSection({ records, planId, today }: {
+  records: PersonalRecord[]
+  planId: string | null
+  today: string
+}) {
   const [expanded, setExpanded] = useState(false)
+  const [openExercise, setOpenExercise] = useState<string | null>(null)
 
   return (
     <div className="mb-4">
@@ -1133,15 +1144,16 @@ function PersonalRecordsSection({ records }: { records: PersonalRecord[] }) {
 
       {expanded && (
         <div className="mt-1 rounded-xl border border-slate-700/50 bg-slate-800/40 overflow-hidden">
-          <div className="grid grid-cols-[1fr_auto_auto] gap-x-3 px-3 py-1.5 border-b border-slate-700/40">
+          <div className="grid grid-cols-[1fr_auto_auto_14px] gap-x-3 px-3 py-1.5 border-b border-slate-700/40">
             <span className="text-[10px] text-slate-600 uppercase tracking-wider font-medium">Exercise</span>
             <span className="text-[10px] text-slate-600 uppercase tracking-wider font-medium text-right">Best weight</span>
             <span className="text-[10px] text-slate-600 uppercase tracking-wider font-medium text-right">Best reps</span>
           </div>
           {records.map(pr => (
-            <div
+            <button
               key={pr.exerciseName}
-              className="grid grid-cols-[1fr_auto_auto] gap-x-3 px-3 py-2 border-b border-slate-700/30 last:border-0"
+              onClick={() => setOpenExercise(pr.exerciseName)}
+              className="w-full text-left grid grid-cols-[1fr_auto_auto_14px] gap-x-3 px-3 py-2 border-b border-slate-700/30 last:border-0 hover:bg-slate-700/30 transition-colors"
             >
               <div className="min-w-0">
                 <p className="text-xs font-medium text-slate-200 truncate">{pr.exerciseName}</p>
@@ -1171,9 +1183,19 @@ function PersonalRecordsSection({ records }: { records: PersonalRecord[] }) {
                   <p className="text-xs text-slate-600">—</p>
                 )}
               </div>
-            </div>
+              <ChevronRight size={14} className="self-center text-slate-600" />
+            </button>
           ))}
         </div>
+      )}
+
+      {openExercise !== null && (
+        <ExerciseProgressModal
+          exerciseName={openExercise}
+          planId={planId}
+          today={today}
+          onClose={() => setOpenExercise(null)}
+        />
       )}
     </div>
   )
