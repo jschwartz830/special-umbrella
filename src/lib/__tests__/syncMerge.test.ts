@@ -1,4 +1,9 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+
+// storeSync is only imported for its store list; the real client needs a
+// WebSocket global that Node 20 (used in CI) doesn't have.
+vi.mock('../supabase', () => ({ supabase: {} }))
+
 import { MERGE_SPECS, mergeStore, snapshotStore, sameSnapshot, type StoreData } from '../syncMerge'
 import { STORES, serializeState } from '../storeSync'
 
