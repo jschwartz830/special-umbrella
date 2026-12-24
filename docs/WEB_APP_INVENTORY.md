@@ -30,6 +30,7 @@ Routing is defined in `src/App.tsx` and wrapped in `ErrorBoundary` + `AppShell` 
   - Plan filter dropdown (shown when >1 plan has history, via `getPlansWithHistory`).
   - Stats bar (streak / 7-day / 30-day / total) + training-mix label (e.g. "3 weights · 2 runs · 1 yoga") from `computeWorkoutTypeBreakdown`.
   - Expandable Personal Records section (`computePersonalRecords`) — max load + max reps per exercise with dates.
+    - Tapping an exercise opens `ExerciseProgressModal`: est. 1RM / max weight / total volume chart, 3 month / 1 year / all range, and past sessions.
   - Expandable Weekly Activity section (single-plan only) from `computeWeeklyBreakdown` + `padWeekGaps` (8-week window, ISO weeks starting Monday).
   - Unified timeline: newest date first; within a date, rotation entries before extras; within extras, newest createdAt first. Each row shows slot details, `OutcomeMetrics`, notes, and a status badge.
   - Entry editing (date move with conflict check, action change, notes, delete), extra editing, "+ Add workout" per date (extras created with `source='history'`).
