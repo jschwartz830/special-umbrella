@@ -297,7 +297,7 @@ describe('removeOutcome', () => {
     expect(Object.keys(getState().outcomes)).toHaveLength(1)
   })
 
-  it('does not touch progressionStates', () => {
+  it('takes back the run target it had set', () => {
     const outcome = makeOutcome('plan-1', '2026-01-01', {
       perceivedEffort: 2,
       runActual: { actualDistanceMiles: 5.1, actualDurationMin: 50, completedAsPlanned: true },
@@ -306,7 +306,7 @@ describe('removeOutcome', () => {
     getState().logOutcomeWithProgression(outcome, slot)
     getState().removeOutcome(outcome.workoutInstanceId)
     expect(getState().getOutcome(outcome.workoutInstanceId)).toBeNull()
-    expect(getState().progressionStates['grp']).toBeDefined()
+    expect(getState().progressionStates['grp']).toBeUndefined()
   })
 })
 

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { WorkoutOutcome } from '../modules/workout-outcomes/types'
+import type { ProgressionReceipt, WorkoutOutcome } from '../modules/workout-outcomes/types'
 import { buildProgressionRecommendation } from '../modules/workout-outcomes/progression'
 import type { RunProgressionState } from '../modules/run-adaptation/types'
 import {
@@ -55,6 +55,41 @@ function renameLadderHit(
   ]))
 }
 
+/**
+ * Put program variables back to where they were before a workout was logged.
+ * A variable that has moved since (a later session, a manual edit) is left alone;
+ * those are returned so re-judging the workout can't touch them either.
+ */
+function revertVars(planId: string, receipt: ProgressionReceipt | undefined): Record<string, number> {
+  const moved: Record<string, number> = {}
+  if (!receipt?.vars) return moved
+  const { before, after } = receipt.vars
+  const current = useProgramStore.getState().getVars(planId)
+  const restored: Record<string, number> = {}
+  for (const [name, value] of Object.entries(after)) {
+    if (!(name in current)) continue
+    if (current[name] !== value) moved[name] = current[name]
+    else if (name in before && before[name] !== value) restored[name] = before[name]
+  }
+  if (Object.keys(restored).length > 0) useProgramStore.getState().setVars(planId, restored)
+  return moved
+}
+
+/** Run targets as they were before a workout, for groups nothing has updated since. */
+function revertRuns(
+  states: Record<string, RunProgressionState>,
+  receipt: ProgressionReceipt | undefined,
+): Record<string, RunProgressionState> {
+  if (!receipt?.runs) return states
+  const next = { ...states }
+  for (const [groupId, { before, writtenAt }] of Object.entries(receipt.runs)) {
+    if (next[groupId]?.updatedAt !== writtenAt) continue
+    if (before) next[groupId] = before
+    else delete next[groupId]
+  }
+  return next
+}
+
 interface OutcomeState {
   /** Keyed by workoutInstanceId = `${planId}_${calendarDate}` */
   outcomes: Record<string, WorkoutOutcome>
@@ -71,7 +106,8 @@ interface OutcomeState {
 
   /**
    * Log an outcome and evaluate progression (runs, rep ladders, program rules)
-   * for the slot — or every slot of a multi-part plan day.
+   * for the slot — or every slot of a multi-part plan day. Logging the same
+   * workout again (an edit, or finishing it later) replaces its earlier effect.
    */
   logOutcomeWithProgression: (outcome: WorkoutOutcome, slot: WorkoutSlot | WorkoutSlot[]) => void
 
@@ -148,6 +184,22 @@ export const useOutcomeStore = create<OutcomeState>()(
         // progression is judged against the same combined outcome.
         const slots = Array.isArray(slotOrSlots) ? slotOrSlots : [slotOrSlots]
 
+        const planId = parseWorkoutInstanceId(outcome.workoutInstanceId)?.planId
+
+        // 0. Logged before? Take back what it changed, then judge it afresh. Workouts
+        // logged before receipts existed already progressed, so they don't again.
+        const earlier = get().outcomes[outcome.workoutInstanceId]
+        const earlierReceipt = earlier?.progressionReceipt
+        const alreadyApplied = earlier != null && earlierReceipt == null
+          && (earlier.completionState === 'completed' || earlier.completionState === 'partially_completed')
+        const movedVars = planId ? revertVars(planId, earlierReceipt) : {}
+        if (earlierReceipt?.runs) set(s => ({ progressionStates: revertRuns(s.progressionStates, earlierReceipt) }))
+        const receipt: ProgressionReceipt = {}
+        const saveReceipt = () => set(s => {
+          const saved = s.outcomes[outcome.workoutInstanceId]
+          return saved ? { outcomes: { ...s.outcomes, [outcome.workoutInstanceId]: { ...saved, progressionReceipt: receipt } } } : s
+        })
+
         // 1. Attach an outcome-level progression recommendation and persist
         let recommendation: WorkoutOutcome['progressionRecommendation'] = null
         for (const slot of slots) {
@@ -157,6 +209,7 @@ export const useOutcomeStore = create<OutcomeState>()(
         get().setOutcome({
           ...outcome,
           progressionRecommendation: recommendation,
+          ...(slots.some(s => s.isDeload && s.exercises?.length) ? { isDeload: true } : {}),
         })
 
         // 2. Evaluate legacy run progression (runConfig-based).
@@ -164,7 +217,13 @@ export const useOutcomeStore = create<OutcomeState>()(
         // prevent the outcome from being persisted or the modal from closing.
         for (const slot of slots) {
           const groupId = slot.runConfig?.progressionGroupId
-          if (!slot.runConfig?.progressionEligible || !groupId) continue
+          if (!slot.runConfig?.progressionEligible || !groupId || alreadyApplied) continue
+          // Edited after a later run already moved this target: leave it alone.
+          if (earlierReceipt?.runs?.[groupId]
+            && get().progressionStates[groupId]?.updatedAt !== earlierReceipt.runs[groupId].before?.updatedAt) {
+            receipt.runs = { ...receipt.runs, [groupId]: earlierReceipt.runs[groupId] }
+            continue
+          }
           try {
             const prevState = get().progressionStates[groupId] ?? null
             const decision = evaluateRunProgression(slot, outcome, prevState)
@@ -176,14 +235,14 @@ export const useOutcomeStore = create<OutcomeState>()(
                 prevState,
               )
               get().setProgressionState(nextState)
+              receipt.runs = { ...receipt.runs, [groupId]: { before: prevState, writtenAt: nextState.updatedAt } }
             }
           } catch (err) {
             console.error('[outcomeStore] run-progression evaluation failed (outcome already saved):', err)
           }
         }
 
-        const planId = parseWorkoutInstanceId(outcome.workoutInstanceId)?.planId
-        if (!planId) return
+        if (!planId) { if (!alreadyApplied) saveReceipt(); return }
 
         const loggedByName = new Map((outcome.weightsActual?.exercises ?? []).map(e => [e.exercise, e]))
 
@@ -213,7 +272,8 @@ export const useOutcomeStore = create<OutcomeState>()(
 
         const programStore = useProgramStore.getState()
         const currentVars = programStore.getVars(planId)
-        if (Object.keys(currentVars).length === 0) return // not a program plan
+        if (alreadyApplied) return
+        if (Object.keys(currentVars).length === 0) { saveReceipt(); return } // not a program plan
 
         const ctxBase = {
           effort: outcome.perceivedEffort ?? null,
@@ -250,8 +310,10 @@ export const useOutcomeStore = create<OutcomeState>()(
               if (ex.progress) {
                 const result = evaluateExerciseProgress(ex, loggedByName.get(ex.exercise))
                 if (result === 'incomplete') continue
+                // Mid-range reps are double progression working, not a failure to back off from.
+                const rule = result === 'in_range' ? { ...ex.progress, else: undefined } : ex.progress
                 try {
-                  programStore.applyProgressionRule(planId, ex.progress, { ...ctxBase, all_reps: result === 'hit' })
+                  programStore.applyProgressionRule(planId, rule, { ...ctxBase, all_reps: result === 'hit' })
                 } catch (err) {
                   console.error('[outcomeStore] exercise progression rule failed (outcome already saved):', err)
                 }
@@ -259,6 +321,16 @@ export const useOutcomeStore = create<OutcomeState>()(
             }
           }
         }
+
+        if (Object.keys(movedVars).length > 0) programStore.setVars(planId, movedVars)
+        const before = { ...currentVars }
+        const after = { ...programStore.getVars(planId) }
+        for (const name of Object.keys(movedVars)) {
+          before[name] = earlierReceipt?.vars?.before[name] ?? before[name]
+          after[name] = earlierReceipt?.vars?.after[name] ?? after[name]
+        }
+        receipt.vars = { before, after }
+        saveReceipt()
       },
 
       updateOutcomeNotes(workoutInstanceId, notes) {
@@ -275,10 +347,17 @@ export const useOutcomeStore = create<OutcomeState>()(
       },
 
       removeOutcome(workoutInstanceId) {
+        const receipt = get().outcomes[workoutInstanceId]?.progressionReceipt
+        const planId = parseWorkoutInstanceId(workoutInstanceId)?.planId
+        if (planId) revertVars(planId, receipt)
         set(s => {
           if (!(workoutInstanceId in s.outcomes)) return s
           const { [workoutInstanceId]: _removed, ...rest } = s.outcomes
-          return { outcomes: rest, ladderStates: renameLadderHit(s.ladderStates, workoutInstanceId, null) }
+          return {
+            outcomes: rest,
+            ladderStates: renameLadderHit(s.ladderStates, workoutInstanceId, null),
+            progressionStates: revertRuns(s.progressionStates, receipt),
+          }
         })
         useExerciseHistoryStore.getState().removeByWorkoutInstance(workoutInstanceId)
       },

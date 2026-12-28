@@ -50,3 +50,12 @@ describe('plateLineFor', () => {
     expect(plateLineFor(set(40), 'dumbbell', gym)).toBeNull()
   })
 })
+
+describe('landmine plate line', () => {
+  const line = (actualLoad: number) => plateLineFor({ actualLoad, resolvedLoadLbs: null }, 'landmine', DEFAULT_EQUIPMENT.home)
+  it('lists plates on one end and the felt weight', () => {
+    expect(line(45)).toBe('Plates: empty bar · ≈23 lb in hand')
+    expect(line(57.5)).toBe('Plates: 10/2.5 on one end · ≈33 lb in hand')
+    expect(line(40)).toBe('Plates: below the 45 lb bar')
+  })
+})

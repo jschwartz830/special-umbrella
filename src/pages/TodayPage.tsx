@@ -68,6 +68,7 @@ import { TodayCatchupModal } from '../components/today/TodayCatchupModal'
 import { TodayRotationModals } from '../components/today/TodayRotationModals'
 import { TodayPRBanner } from '../components/today/TodayPRBanner'
 import { TodayNextTargetsCard } from '../components/today/TodayNextTargetsCard'
+import { useSettingsStore } from '../store/settingsStore'
 import { buildNextTargets, type NextTarget } from '../modules/workout-outcomes/nextTargets'
 import { TodayNextSegmentModal } from '../components/today/TodayNextSegmentModal'
 import { TodayUpcomingLogModal } from '../components/today/TodayUpcomingLogModal'
@@ -652,12 +653,12 @@ export function TodayPage() {
           // Only remap the outcome when the entry actually moved; if the move
           // was blocked (destEntry exists) both stay at today so they stay in sync.
           removeOutcome(makeWorkoutInstanceId(plan!.id, completedDate))
+          moveOutcome(makeWorkoutInstanceId(plan!.id, today), makeWorkoutInstanceId(plan!.id, completedDate))
           outcome = { ...outcome, workoutInstanceId: makeWorkoutInstanceId(plan!.id, completedDate) }
         }
       }
     }
 
-    const varsBefore = { ...useProgramStore.getState().getVars(plan!.id) }
     if (primaryPlanDay.slots.length > 0) {
       logOutcomeWithProgression(outcome, primaryPlanDay.slots)
     } else {
@@ -674,10 +675,13 @@ export function TodayPage() {
           workoutInstanceId: outcome.workoutInstanceId,
           slot: liftsSlot,
           logged: outcome.weightsActual!.exercises,
-          varsBefore,
+          // From the receipt, so an edited workout compares with before it was first logged.
+          varsBefore: useOutcomeStore.getState().outcomes[outcome.workoutInstanceId]?.progressionReceipt?.vars?.before
+            ?? useProgramStore.getState().getVars(plan!.id),
           varsAfter: useProgramStore.getState().getVars(plan!.id),
           ladderStates: useOutcomeStore.getState().ladderStates,
           effort: outcome.perceivedEffort ?? null,
+          equipment: useSettingsStore.getState().equipmentFor(liftsSlot.location),
         })
         setNextTargets(targets.length > 0 ? targets : null)
       } catch (err) {

@@ -12,6 +12,8 @@ A rotation-based workout plan tracker, installable as a PWA. Built with React, T
 - **Plans**: build plans by hand, or import YAML programs (5/3/1, Couch to 5K, and others; see [`docs/workout-yaml-schema.md`](docs/workout-yaml-schema.md))
 - **Sync and backup**: data lives in `localStorage` and syncs to Supabase, with offline retry and conflict handling. Settings has full JSON export and restore.
 
+What's next, and how progression works: [`docs/ROADMAP.md`](docs/ROADMAP.md).
+
 ## Development
 
 ```bash

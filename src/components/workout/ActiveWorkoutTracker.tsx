@@ -6,6 +6,8 @@ import { useDragReorder } from '../../hooks/useDragReorder'
 import type { ExerciseSpec } from '../../types/program'
 import type { LoggedExerciseActual, LoggedSetActual, WorkoutOutcome } from '../../modules/workout-outcomes/types'
 import { deriveProgressionMode } from '../../modules/workout-outcomes/progressionMode'
+import { doubleProgressionReps, earnedLoadIncrease, isHeld } from '../../modules/workout-outcomes/prescription'
+import { previewNextTarget } from '../../modules/workout-outcomes/nextTargets'
 import { withLadderTargets } from '../../modules/rep-ladder/ladder'
 import { useOutcomeStore } from '../../store/outcomeStore'
 import { resolveLoad, type EvalContext } from '../../lib/expressionEval'
@@ -13,7 +15,7 @@ import { usePlanStore } from '../../store/planStore'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useExerciseHistoryStore } from '../../store/exerciseHistoryStore'
 import { equipmentKindFor, generateWarmups, recentOneRepMax, snapToAchievable, stepAchievable, estimateOneRepMax, type EquipmentLocation } from '../../lib/equipment'
-import { type SetTrackState, type ExerciseTrackState, activeDraftKey, timedTargetSecs, parseWarmupPercentages, warmupRampObject, warmupRepsForIndex, resolveDoubleProgressionTarget, doubleProgressionLoadUp, resolveActualReps, missedTargetReps, findNextSet, fmt, parseRestSecs, parseNumericLoad, normalizeExerciseOrder, moveInOrder, initialExerciseOrder, pushExerciseToEnd, assignSupersetLabels, supersetLetterIndex } from './active/trackerHelpers'
+import { type SetTrackState, type ExerciseTrackState, activeDraftKey, timedTargetSecs, parseWarmupPercentages, warmupRampObject, warmupRepsForIndex, resolveActualReps, restAfterSet, matchingPreviousSet, type RestRules, findNextSet, fmt, parseRestSecs, parseNumericLoad, normalizeExerciseOrder, moveInOrder, initialExerciseOrder, pushExerciseToEnd, assignSupersetLabels, supersetLetterIndex } from './active/trackerHelpers'
 import { NumberTextField, TimerCol } from './active/TrackerInputs'
 import { findSupersetMisalignments, conformSuperset, type ConformOption } from './active/supersetAlignment'
 import { applyPlatePlan, plateNoteFor, plateLineFor } from './active/platePlan'
@@ -96,7 +98,7 @@ export function ActiveWorkoutTracker({
     [rawSlot, planId, ladderStates, workoutInstanceId],
   )
   const DRAFT_VERSION = 1
-  const { startDelaySeconds, focusMode, setFocusMode, equipment, defaultEquipmentLocation, missedRepsExtraRestSeconds } = useSettingsStore()
+  const { startDelaySeconds, focusMode, setFocusMode, equipment, defaultEquipmentLocation, missedRepsExtraRestSeconds, supersetRestSeconds } = useSettingsStore()
   // Which gym's equipment applies: the workout's own location, else the user's default.
   const equipmentLocation: EquipmentLocation =
     slot.location === 'home' || slot.location === 'gym' ? slot.location : defaultEquipmentLocation
@@ -139,7 +141,6 @@ export function ActiveWorkoutTracker({
   const [keyboardBottom, setKeyboardBottom] = useState(0)
   const blurTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [setTimerCountdown, setSetTimerCountdown] = useState<{ exIdx: number; setIdx: number; remaining: number } | null>(null)
-  const [suppressedExercises, setSuppressedExercises] = useState<Set<number>>(() => new Set())
   const [revealedSets, setRevealedSets] = useState<Set<string>>(() => new Set())
   const [supersetPicker, setSupersetPicker] = useState<number | null>(null) // exIdx being assigned
   // Superset mismatches the user chose to keep, keyed by group + set counts (a new mismatch shows again).
@@ -154,6 +155,11 @@ export function ActiveWorkoutTracker({
   const switchCueTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Mobility moves straight on between sets unless the routine asks for rest.
   const defaultRestSeconds = isMobility ? 0 : 90
+  const restRules: RestRules = {
+    defaultSeconds: defaultRestSeconds,
+    missedExtraSeconds: missedRepsExtraRestSeconds,
+    supersetSeconds: isMobility ? null : supersetRestSeconds,
+  }
 
   const hasVars = Object.keys(programVars).length > 0
   const evalCtx: EvalContext = { vars: programVars }
@@ -323,8 +329,12 @@ export function ActiveWorkoutTracker({
         const timedSecs = reps == null && duration != null ? parseRestSecs(duration) : null
         const isTimed = timedSecs != null
         // For double progression, resolve a specific rep target from previous performance
-        const prevReps = workSetIndex != null ? prevWorkAt(workSetIndex)?.actualReps : undefined
-        const effectiveReps = isDouble ? resolveDoubleProgressionTarget(reps, prevReps) : reps
+        const effectiveReps = isDouble && workSetIndex != null
+          ? doubleProgressionReps(reps, prevWorkAt(workSetIndex), {
+              loadIncreased: loadIncreased(load, workSetIndex),
+              hold: held || slot.isDeload || (allOut && !isVarLoad(load)),
+            })
+          : reps
         return {
           setElapsedSeconds: 0,
           completed: false,
@@ -335,6 +345,7 @@ export function ActiveWorkoutTracker({
           restSeconds: parseRestSecs(rest),
           actualRestSeconds: null,
           resolvedLoadLbs: validLoad,
+          ...(workSetIndex != null && isVarLoad(load) ? { prescribedLoad: validLoad } : {}),
           isTimed,
         }
       }
@@ -367,14 +378,36 @@ export function ActiveWorkoutTracker({
         }
       }
 
+      // What last session earned. Read after the warmups above, which older logs are aligned by;
+      // buildSet only uses it for working sets.
+      const prevWorkSets = Array.from({ length: workCount }, (_, i) => prevWorkAt(i))
+        .filter((s): s is LoggedSetActual => s != null)
+      const held = isHeld(prevWorkSets)
+      // An all-out session repeats before a carried-over weight moves. Program variables have their own rules.
+      const allOut = prevWorkSets.some(s => s.maxEffort)
+      // Weight goes up for the whole lift at once: every set has to have earned it.
+      const earned = !slot.isDeload && !allOut && ex.progressionType != null
+        && (progressionMode === 'single' || isDouble)
+        && earnedLoadIncrease(Array.from({ length: workCount }, (_, i) => workSpecs[Math.min(i, workSpecs.length - 1)].reps), prevWorkSets)
+      const prevTop = Math.max(0, ...prevWorkSets.map(s => s.actualLoad ?? 0))
+      const nextUp = (load: number): number => stepAchievable(load, 1, kind, equipmentProfile)
+      /** Is today heavier than last time? That's what sends double-progression reps back to the bottom. */
+      const loadIncreased = (load: string | null | undefined, i: number): boolean => {
+        // Bodyweight stays at the top of its range until weight is actually added.
+        if (!isVarLoad(load)) return earned && prevTop > 0 && nextUp(prevTop) > prevTop
+        const today = snap(resolveLbs(load))
+        const last = prevWorkAt(i)?.actualLoad
+        return today != null && last != null && last > 0 ? today > last : earned
+      }
+
       // Last session's load for a work set, carried forward — one equipment step heavier
-      // when double progression topped out the rep range (reps reset to the bottom).
-      const carriedLoad = (prev: LoggedSetActual | undefined, reps: number | string | null | undefined): number | null => {
+      // once the lift earned it. Sets added since last time copy the last one. If the
+      // plan's own number was edited since, the plan wins.
+      const carriedLoad = (i: number, planLoad?: string | null): number | null => {
+        const prev = prevWorkAt(i) ?? prevWorkSets[prevWorkSets.length - 1]
+        if (planLoad && prev?.targetLoad && planLoad !== prev.targetLoad) return null
         const load = snap(prev?.actualLoad)
-        if (load == null || load <= 0) return load
-        return isDouble && doubleProgressionLoadUp(reps, prev?.actualReps)
-          ? stepAchievable(load, 1, kind, equipmentProfile)
-          : load
+        return load != null && load > 0 && earned ? nextUp(load) : load
       }
 
       let sets: SetTrackState[]
@@ -389,7 +422,7 @@ export function ActiveWorkoutTracker({
             actualReps: base.actualReps ?? prev?.actualReps ?? null,
             // A program-variable load (e.g. `squat`) is the source of truth so progression shows
             // up; fixed or missing loads carry last session's weight forward.
-            actualLoad: (isVarLoad(s.load ?? ex.load) ? base.resolvedLoadLbs : null) ?? carriedLoad(prev, s.reps ?? ex.reps) ?? base.actualLoad,
+            actualLoad: (isVarLoad(s.load ?? ex.load) ? base.resolvedLoadLbs : null) ?? carriedLoad(i, s.load ?? ex.load) ?? base.actualLoad,
           }
         })
         sets = applyPlatePlan([...warmupSets, ...workSets], kind, equipmentProfile)
@@ -403,7 +436,7 @@ export function ActiveWorkoutTracker({
             actualReps: base.actualReps ?? prev?.actualReps ?? null,
             // A program-variable load (e.g. `squat`) is the source of truth so progression shows
             // up; fixed or missing loads carry last session's weight forward.
-            actualLoad: (isVarLoad(ex.load) ? base.resolvedLoadLbs : null) ?? carriedLoad(prev, ex.reps) ?? base.actualLoad,
+            actualLoad: (isVarLoad(ex.load) ? base.resolvedLoadLbs : null) ?? carriedLoad(i, ex.load) ?? base.actualLoad,
           }
         })
         sets = applyPlatePlan([...warmupSets, ...workSets], kind, equipmentProfile)
@@ -1086,8 +1119,7 @@ export function ActiveWorkoutTracker({
         if (allDone) playSessionCompleteSound()
         else if (opts?.fromTimer) playExerciseEndSound()
       }
-      const missed = missedTargetReps({ ...setToToggle, actualReps: resolveActualReps(setToToggle.actualReps, setToToggle.targetReps) })
-      const restSecs = (setToToggle.restSeconds ?? defaultRestSeconds) + (missed ? missedRepsExtraRestSeconds : 0)
+      const restSecs = restAfterSet(exercises, exIdx, setIdx, restRules)
       if (restSecs > 0) startRest(restSecs, { exIdx, setIdx })
       else stopRest()
     }
@@ -1128,9 +1160,11 @@ export function ActiveWorkoutTracker({
     const owner = restOwnerRef.current
     const before = exercises[exIdx]?.sets[setIdx]
     if (before && 'actualReps' in patch && owner?.exIdx === exIdx && owner.setIdx === setIdx) {
-      const wasMissed = missedTargetReps(before)
-      const isMissed = missedTargetReps({ ...before, ...patch })
-      if (wasMissed !== isMissed) bumpRestTarget(isMissed ? missedRepsExtraRestSeconds : -missedRepsExtraRestSeconds)
+      const edited = exercises.map((ex, ei) => ei !== exIdx ? ex : {
+        ...ex, sets: ex.sets.map((s, si) => si !== setIdx ? s : { ...s, ...patch }),
+      })
+      const delta = restAfterSet(edited, exIdx, setIdx, restRules) - restAfterSet(exercises, exIdx, setIdx, restRules)
+      if (delta !== 0) bumpRestTarget(delta)
     }
     setExercises(prev => prev.map((ex, ei) => (
       ei !== exIdx ? ex : {
@@ -1154,6 +1188,7 @@ export function ActiveWorkoutTracker({
         restSeconds: lastSet?.restSeconds ?? null,
         actualRestSeconds: null,
         resolvedLoadLbs: lastSet?.resolvedLoadLbs ?? null,
+        ...(lastSet?.isWarmup ? {} : { prescribedLoad: lastSet?.prescribedLoad }),
         ...(lastSet?.isTimed ? { isTimed: true } : {}),
       }
       return { ...ex, sets: [...ex.sets, newSet] }
@@ -1182,47 +1217,41 @@ export function ActiveWorkoutTracker({
     }))
   }
 
-  function progressionStep(loadLbs: number | null): number {
-    return (loadLbs == null || loadLbs < 45) ? 2.5 : 5
+  /** What this session earned, once its working sets are done: "Next time: 155 × 6 (+5 lb, …)". */
+  function getProgressionPreview(ex: ExerciseTrackState): string | null {
+    if (ex.isWarmup || ex.addedDuringWorkout || !ex.progressionMode || ex.ladderStatus) return null
+    const work = ex.sets.filter(s => !s.isWarmup)
+    if (work.length === 0 || !work.every(s => s.completed)) return null
+    const spec = slot.exercises?.find(e => e.exercise === ex.exercise)
+    if (!spec) return null
+    const next = previewNextTarget(spec, toLogged(ex), { vars: programVars, equipment: equipmentProfile, isDeload: slot.isDeload })
+    if (next.change !== 'up') return null
+    const what = [next.load != null ? `${next.load} lb` : null, next.reps].filter(Boolean).join(' × ')
+    return `${what} (${next.detail})`
   }
 
-  function getProgressionPreview(ex: ExerciseTrackState): string[] | null {
-    if (ex.isWarmup) return null
-    if (!ex.progressionMode || ex.ladderStatus) return null
-    const workingSets = ex.sets.filter(s => !s.isWarmup)
-    if (workingSets.length === 0 || !workingSets.every(s => s.completed)) return null
-
-    // Only show progression if the user actually met the target load and reps on every set
-    const allMetTarget = workingSets.every(s => {
-      const targetLoad = s.resolvedLoadLbs
-      if (targetLoad != null && targetLoad > 0) {
-        if (s.actualLoad == null || s.actualLoad < targetLoad) return false
-      }
-      if (typeof s.targetReps === 'number' && s.targetReps > 0) {
-        if (s.actualReps == null || s.actualReps < s.targetReps) return false
-      }
-      return true
-    })
-    if (!allMetTarget) return null
-
-    const lines = workingSets.map((s, i) => {
-      const load = s.resolvedLoadLbs ?? s.actualLoad
-      const step = progressionStep(load)
-      const nextLoad = load != null ? load + step : null
-      if (load != null && nextLoad != null) return `Set ${i + 1}: ${load} → ${nextLoad} lb`
-      return `Set ${i + 1}: +${step} lb`
-    })
-    // Collapse to a single summary line when all sets have the same transition
-    if (lines.length > 1 && new Set(lines.map(l => l.replace(/^Set \d+: /, ''))).size === 1) {
-      const summary = lines[0].replace(/^Set \d+: /, 'All sets: ')
-      return [summary]
+  function toLogged(ex: ExerciseTrackState): LoggedExerciseActual {
+    return {
+      exercise: ex.exercise,
+      progressionMode: (ex.progressionMode as LoggedExerciseActual['progressionMode']) ?? 'single',
+      sets: ex.sets.map(s => ({
+        targetReps: s.targetReps,
+        targetLoad: s.targetLoad,
+        actualReps: resolveActualReps(s.actualReps, s.targetReps),
+        actualLoad: s.actualLoad,
+        completed: s.completed,
+        restSeconds: s.restSeconds,
+        actualRestSeconds: s.actualRestSeconds,
+        ...(s.isWarmup ? { isWarmup: true } : {}),
+        ...(s.isTimed ? { isTimed: true } : {}),
+        ...(s.prescribedLoad != null ? { prescribedLoad: s.prescribedLoad } : {}),
+        ...(ex.progressionHeld ? { progressionHeld: true } : {}),
+      })),
     }
-    return lines
   }
 
   function handleSwipeStart(e: React.PointerEvent<HTMLDivElement>, key: string, exIdx: number, setIdx: number) {
     if (exercises[exIdx]?.sets[setIdx]?.completed) return
-    e.currentTarget.setPointerCapture(e.pointerId)
     const startOffset = revealedSets.has(key) ? 60 : 0
     activeDragRef.current = { key, startX: e.clientX, startY: e.clientY, startOffset, committed: false }
   }
@@ -1236,6 +1265,8 @@ export function ActiveWorkoutTracker({
       if (Math.abs(dx) < 8) return
       if (Math.abs(dy) > Math.abs(dx)) { activeDragRef.current = null; return }
       drag.committed = true
+      // Capture only once it's a swipe: capturing on press would swallow mouse clicks on the row's buttons.
+      e.currentTarget.setPointerCapture(e.pointerId)
     }
     const offset = Math.max(0, Math.min(70, drag.startOffset + dx))
     const el = swipeRowRefs.current.get(key)
@@ -1431,9 +1462,10 @@ export function ActiveWorkoutTracker({
   const activeSetValue = activeSetTrack ? setClock(activeSetTrack) : '—'
 
   function previousSetDisplay(ex: ExerciseTrackState, setIdx: number): string {
-    const previous = ex.previousSets?.[setIdx]
-    if (!previous || previous.actualReps == null || previous.actualLoad == null) return '-'
-    return `${previous.actualReps} x ${previous.actualLoad}lb`
+    const previous = matchingPreviousSet(ex.sets, setIdx, ex.previousSets)
+    if (previous?.actualReps == null) return '-'
+    if (previous.isTimed) return `${previous.actualReps}s`
+    return previous.actualLoad ? `${previous.actualReps} x ${previous.actualLoad}lb` : `${previous.actualReps} reps`
   }
 
   // ── Focus mode ────────────────────────────────────────────────────────────
@@ -1488,22 +1520,7 @@ export function ActiveWorkoutTracker({
       })),
     }))
 
-    const loggedByIdx: LoggedExerciseActual[] = finalExercises.map((ex, exIdx) => ({
-      exercise: ex.exercise,
-      progressionMode: (ex.progressionMode as LoggedExerciseActual['progressionMode']) ?? 'single',
-      sets: ex.sets.map(s => ({
-        targetReps: s.targetReps,
-        targetLoad: s.targetLoad,
-        actualReps: resolveActualReps(s.actualReps, s.targetReps),
-        actualLoad: s.actualLoad,
-        // Suppressed exercises report sets as not-completed so progression is not applied
-        completed: suppressedExercises.has(exIdx) ? false : s.completed,
-        restSeconds: s.restSeconds,
-        actualRestSeconds: s.actualRestSeconds,
-        ...(s.isWarmup ? { isWarmup: true } : {}),
-        ...(s.isTimed ? { isTimed: true } : {}),
-      })),
-    }))
+    const loggedByIdx = finalExercises.map(toLogged)
     // Log in the order the user arranged (and likely performed) the exercises.
     const result = displayOrder.map(i => loggedByIdx[i])
 
@@ -2228,19 +2245,17 @@ export function ActiveWorkoutTracker({
 
               {/* Progression preview banner */}
               {(() => {
-                const preview = getProgressionPreview(ex)
-                if (!preview || suppressedExercises.has(exIdx)) return null
+                const preview = ex.progressionHeld ? 'Held — same as today' : getProgressionPreview(ex)
+                if (!preview) return null
                 return (
                   <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 space-y-1">
-                    <p className="text-[10px] font-semibold text-emerald-400 uppercase tracking-wider">Exercise Changes</p>
-                    {preview.map((line, i) => (
-                      <p key={i} className="text-xs text-emerald-300 font-mono">{line}</p>
-                    ))}
+                    <p className="text-[10px] font-semibold text-emerald-400 uppercase tracking-wider">Next time</p>
+                    <p className="text-xs text-emerald-300 font-mono">{preview}</p>
                     <button
-                      onClick={() => setSuppressedExercises(prev => { const n = new Set(prev); n.add(exIdx); return n })}
+                      onClick={() => setExercises(prev => prev.map((e, ei) => ei !== exIdx ? e : { ...e, progressionHeld: !e.progressionHeld }))}
                       className="mt-1 text-[10px] text-slate-400 underline underline-offset-2 hover:text-slate-200 transition-colors"
                     >
-                      Suppress
+                      {ex.progressionHeld ? 'Undo hold' : 'Hold here'}
                     </button>
                   </div>
                 )

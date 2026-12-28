@@ -1,9 +1,11 @@
 import type { WorkoutSlot } from '../../types'
 import type { ExerciseSpec, SetSpec } from '../../types/program'
 import type { LoggedExerciseActual } from './types'
-import { resolveLoad } from '../../lib/expressionEval'
+import { evaluateCondition, evaluateUpdates, resolveLoad } from '../../lib/expressionEval'
+import { equipmentKindFor, snapToAchievable, stepAchievable, type EquipmentProfile } from '../../lib/equipment'
 import { deriveProgressionMode } from './progressionMode'
 import { evaluateExerciseProgress } from './exerciseProgress'
+import { doubleProgressionReps, earnedLoadIncrease, isHeld, parseRepRange } from './prescription'
 import { isLadderExercise, ladderKey, withAutoProgression, type LadderState } from '../rep-ladder/ladder'
 import { isRepSchemeExercise, formatStep } from '../rep-ladder/repScheme'
 
@@ -11,7 +13,8 @@ import { isRepSchemeExercise, formatStep } from '../rep-ladder/repScheme'
  * Next-session targets for each lift, shown right after a weights workout is logged.
  * Mirrors what the tracker will prefill next time: program-variable loads after this
  * session's rules ran, rep ladders / rep schemes after this session was recorded, and
- * double-progression rep targets from today's reps. Fixed loads only get a suggestion.
+ * double-progression rep targets from today's reps, and the next loadable weight up for
+ * fixed-load lifts that earned it.
  */
 
 export type NextTargetChange = 'up' | 'down' | 'hold' | 'deload' | 'none'
@@ -38,11 +41,14 @@ export interface NextTargetInput {
   /** Rep-ladder / rep-scheme progress after this session was recorded. */
   ladderStates: Record<string, LadderState>
   effort?: number | null
+  /** Weights this location can load. Without it, jumps fall back to FIXED_LOAD_INCREMENT_LB. */
+  equipment?: EquipmentProfile
 }
 
-/** Fixed-load lifts: the suggested jump after a session where every set hit its target. */
+/** Fixed-load lifts: the jump after a session where every set hit its target, if equipment is unknown. */
 export const FIXED_LOAD_INCREMENT_LB = 5
 
+const HELD_DETAIL = 'held — same as today'
 const DELOAD_DETAIL = 'deload week — no progression'
 
 function setSpecs(ex: ExerciseSpec): Array<{ reps?: number | string; load?: string; duration?: string }> {
@@ -69,17 +75,13 @@ function usesVars(load: string | undefined, vars: Record<string, number>): boole
   return ids.some(id => id in vars)
 }
 
-function topLoad(ex: ExerciseSpec, vars: Record<string, number>): number | null {
+function topLoad(ex: ExerciseSpec, vars: Record<string, number>, equipment?: EquipmentProfile): number | null {
   const loads = setSpecs(ex)
     .map(s => s.load ? resolveLoad(s.load, { vars }) : null)
     .filter((n): n is number => n != null && Number.isFinite(n) && n > 0)
-  return loads.length > 0 ? Math.max(...loads) : null
-}
-
-function parseRange(reps: number | string | undefined): { low: number; high: number } | null {
-  if (typeof reps !== 'string') return null
-  const m = reps.match(/^\s*(\d+)\s*[-–]\s*(\d+)\s*$/)
-  return m ? { low: Number(m[1]), high: Number(m[2]) } : null
+  if (loads.length === 0) return null
+  const top = Math.max(...loads)
+  return equipment ? snapToAchievable(top, equipmentKindFor(ex.exercise), equipment) : top
 }
 
 /** "7" when every set matches, else "8/8/6". */
@@ -140,26 +142,22 @@ function nextForExercise(spec: ExerciseSpec | undefined, logged: LoggedExerciseA
   const result = evaluateExerciseProgress(spec, logged)
   const mode = deriveProgressionMode(spec.progressionType, spec.progress != null) ?? logged.progressionMode
   const isDouble = mode === 'double'
-  const actualAt = (i: number) => work[Math.min(i, work.length - 1)]?.actualReps ?? null
+  const held = isHeld(work)
+  const setAt = (i: number) => work[Math.min(i, work.length - 1)]
+  const actualAt = (i: number) => setAt(i)?.actualReps ?? null
 
   // Rep targets for next time (double progression walks up the range from today's reps).
-  const repsFor = (vars: Record<string, number>) => specs.map((s, i) => {
+  const repsFor = (vars: Record<string, number>, loadIncreased: boolean, hold = held) => specs.map((s, i) => {
     const r = resolveReps(s.reps, vars)
     if (r == null) return s.duration
-    const range = parseRange(r)
-    if (isDouble && range && !deload) {
-      const prev = actualAt(i)
-      if (prev == null) return range.low
-      return prev >= range.high ? range.low : Math.min(prev + 1, range.high)
-    }
-    return r
+    return isDouble && !deload ? doubleProgressionReps(r, setAt(i), { loadIncreased, hold }) ?? undefined : r
   })
 
   // Program-variable loads (`squat`, `0.8 * bench`) — the rules already ran.
   if (usesVars(spec.load, input.varsAfter) || specs.some(s => usesVars(s.load, input.varsAfter))) {
-    const before = topLoad(spec, input.varsBefore)
-    const after = topLoad(spec, input.varsAfter)
-    const repsAfter = repsFor(input.varsAfter)
+    const before = topLoad(spec, input.varsBefore, input.equipment)
+    const after = topLoad(spec, input.varsAfter, input.equipment)
+    const repsAfter = repsFor(input.varsAfter, before != null && after != null && after > before)
     const target = { exercise: logged.exercise, load: after, reps: joinReps(repsAfter) }
     if (deload) return { ...target, change: 'deload', detail: DELOAD_DETAIL }
     if (before != null && after != null && after !== before) {
@@ -173,39 +171,42 @@ function nextForExercise(spec: ExerciseSpec | undefined, logged: LoggedExerciseA
       : specs.map(s => resolveReps(s.reps, input.varsBefore))
     const gained = repsGain(repsBefore, repsAfter)
     if (gained > 0) return { ...target, change: 'up', detail: `+${plural(gained, 'rep')}` }
+    if (held) return { ...target, change: 'hold', detail: HELD_DETAIL }
     return { ...target, change: 'hold', detail: result === 'hit' ? 'hold' : 'repeat — hit every rep first' }
   }
 
-  // Fixed or last-session loads.
-  const repsNext = repsFor({})
-  const base = { exercise: logged.exercise, load: lastLoad, reps: joinReps(repsNext) }
+  // Fixed or last-session loads. Only a chosen progression type moves these: a bare rule
+  // changes program variables, and this load doesn't use one.
+  const maxEffort = (input.effort ?? 0) >= 5
+  const earned = spec.progressionType != null && !maxEffort
+    && earnedLoadIncrease(specs.map(s => s.reps), work)
+  const stepped = lastLoad == null ? null : input.equipment
+    ? stepAchievable(lastLoad, 1, equipmentKindFor(logged.exercise), input.equipment)
+    : lastLoad + FIXED_LOAD_INCREMENT_LB
+  // Nothing heavier to load: keep the weight and don't reset the reps.
+  const goesUp = earned && stepped != null && stepped > lastLoad!
+  const base = { exercise: logged.exercise, load: lastLoad, reps: joinReps(repsFor({}, goesUp, held || maxEffort)) }
   if (deload) return { ...base, reps: joinReps(specs.map(s => s.reps ?? s.duration)), change: 'deload', detail: DELOAD_DETAIL }
-  if (!mode || mode === 'maintenance') return { ...base, change: 'none', detail: 'same as today' }
+  if (held) return { ...base, change: 'hold', detail: HELD_DETAIL }
+  if (!mode || mode === 'maintenance' || spec.progressionType == null) return { ...base, change: 'none', detail: 'same as today' }
   if (result === 'incomplete') return { ...base, change: 'hold', detail: 'repeat — finish every set first' }
-  if ((input.effort ?? 0) >= 5) return { ...base, change: 'hold', detail: 'max effort — consider dropping 5–10%' }
-
-  if (isDouble) {
-    const range = parseRange(specs[0]?.reps)
-    if (result === 'hit' && range) {
-      return {
-        ...base,
-        load: lastLoad != null ? lastLoad + FIXED_LOAD_INCREMENT_LB : null,
-        reps: String(range.low),
-        change: 'up',
-        detail: lastLoad != null ? `+${FIXED_LOAD_INCREMENT_LB} lb, back to ${range.low} reps` : `top of range — add load, back to ${range.low} reps`,
-      }
-    }
-    const gained = repsGain(specs.map((_, i) => actualAt(i) ?? undefined), repsNext)
-    return gained > 0
-      ? { ...base, change: 'up', detail: `+${plural(gained, 'rep')}` }
-      : { ...base, change: 'hold', detail: 'repeat' }
+  if (maxEffort) return { ...base, change: 'hold', detail: 'max effort — repeat before adding weight' }
+  if (mode === 'volume') {
+    return result === 'hit' ? { ...base, change: 'up', detail: 'add a set or a rep' } : { ...base, change: 'hold', detail: 'repeat — hit every rep first' }
   }
 
-  if (result !== 'hit') return { ...base, change: 'hold', detail: 'repeat — hit every rep first' }
-  if (mode === 'volume') return { ...base, change: 'up', detail: 'add a set or a rep' }
-  return lastLoad != null
-    ? { ...base, load: lastLoad + FIXED_LOAD_INCREMENT_LB, change: 'up', detail: `+${FIXED_LOAD_INCREMENT_LB} lb` }
-    : { ...base, change: 'up', detail: 'make it harder' }
+  const range = isDouble ? parseRepRange(specs[0]?.reps) : null
+  if (earned && lastLoad == null) {
+    return { ...base, change: 'up', detail: range ? 'top of range — add weight or a harder variation' : 'make it harder' }
+  }
+  if (goesUp) {
+    const jump = `+${fmtLb(stepped - lastLoad!)}`
+    return { ...base, load: stepped, change: 'up', detail: range ? `${jump}, back to ${range.low} reps` : jump }
+  }
+  if (earned) return { ...base, change: 'hold', detail: 'heaviest you can load — slow it down or add reps' }
+  const gained = isDouble ? repsGain(specs.map((_, i) => actualAt(i) ?? undefined), repsFor({}, false)) : 0
+  if (gained > 0) return { ...base, change: 'up', detail: `+${plural(gained, 'rep')}` }
+  return { ...base, change: 'hold', detail: range ? 'repeat' : 'repeat — hit every rep first' }
 }
 
 /** One entry per logged lift with at least one completed working set, in logged order. */
@@ -217,6 +218,31 @@ export function buildNextTargets(input: NextTargetInput): NextTarget[] {
     .filter(ex => ex.sets.some(s => s.completed && !s.isWarmup))
     .filter(ex => specFor(ex.exercise) != null || !warmupOnly.has(ex.exercise))
     .map(ex => nextForExercise(specFor(ex.exercise), ex, input))
+}
+
+/**
+ * The same answer mid-workout, before the session is logged: runs this lift's rule on a
+ * copy of the variables. Effort isn't known yet, so effort-gated rules read as a hold.
+ */
+export function previewNextTarget(
+  spec: ExerciseSpec,
+  logged: LoggedExerciseActual,
+  ctx: { vars: Record<string, number>; equipment?: EquipmentProfile; isDeload?: boolean },
+): NextTarget {
+  let varsAfter = ctx.vars
+  const result = evaluateExerciseProgress(spec, logged)
+  if (spec.progress && !ctx.isDeload && result !== 'incomplete') {
+    const evalCtx = { vars: ctx.vars, effort: null, all_reps: result === 'hit', session_complete: true }
+    const update = evaluateCondition(spec.progress.if, evalCtx)
+      ? spec.progress.then
+      : result === 'missed' ? spec.progress.else : undefined
+    if (update) varsAfter = { ...ctx.vars, ...evaluateUpdates(update, evalCtx) }
+  }
+  const slot: WorkoutSlot = { id: '', type: 'weights', name: '', exercises: [spec], ...(ctx.isDeload ? { isDeload: true } : {}) }
+  return nextForExercise(spec, logged, {
+    planId: '', workoutInstanceId: '', slot, logged: [logged],
+    varsBefore: ctx.vars, varsAfter, ladderStates: {}, equipment: ctx.equipment,
+  })
 }
 
 /** "Squat: 155 × 7" / "Pull-up: 6/5/3/2/1". */

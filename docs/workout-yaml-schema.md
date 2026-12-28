@@ -54,6 +54,11 @@ progress:
   else: "bench = round5(bench * 0.9)" # optional
 ```
 
+`all_reps` means every working set reached the top of its range at the prescribed weight. `else` runs only when a set
+fell below its range; anything in between holds.
+
+Landmine lifts ("landmine" in the name): `load` is bar + plates on the one end, e.g. `45` for an empty bar.
+
 ## Authoring conventions for readability
 
 - Prefer explicit strings with units for time/rest/distance, e.g. `"90s"`, `"5m"`, `"2.5 mi"`.

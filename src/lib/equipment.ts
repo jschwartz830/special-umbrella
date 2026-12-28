@@ -6,7 +6,7 @@ import { findExerciseByName, exerciseEquipment } from './exerciseLibrary'
 export type EquipmentLocation = 'home' | 'gym'
 
 /** How an exercise is loaded; decides which achievable-weight rules apply. */
-export type EquipmentKind = 'barbell' | 'ezbar' | 'dumbbell' | 'stack' | 'none'
+export type EquipmentKind = 'barbell' | 'ezbar' | 'landmine' | 'dumbbell' | 'stack' | 'none'
 
 export interface PlateSpec {
   /** Plate weight in lbs. */
@@ -71,6 +71,7 @@ const LIBRARY_KIND: Record<string, EquipmentKind> = {
   'smith machine': 'barbell',
   'trap bar': 'barbell',
   'ez bar': 'ezbar',
+  landmine: 'landmine',
   dumbbell: 'dumbbell',
   cable: 'stack',
   'leverage machine': 'stack',
@@ -88,6 +89,8 @@ export function equipmentKindFor(exerciseName: string): EquipmentKind {
     return LIBRARY_KIND[exerciseEquipment(name).toLowerCase()] ?? 'none'
   }
   const n = name.toLowerCase()
+  // Before the barbell keywords: "Barbell Landmine Press" is loaded on one end only.
+  if (/\blandmine\b/.test(n)) return 'landmine'
   if (/\b(bodyweight|band|bands|kettlebell|kb)\b/.test(n)) return 'none'
   if (/\bez[- ]?bar\b/.test(n)) return 'ezbar'
   if (/\b(dumbbell|db)\b/.test(n)) return 'dumbbell'
@@ -120,11 +123,32 @@ function barbellLoads(bar: number, plates: PlateSpec[]): number[] {
   return [...perSide].map(s => round2(bar + 2 * s)).sort((a, b) => a - b)
 }
 
+/**
+ * Landmine: one end of the bar is on the floor and plates go on the other end only, so
+ * weights climb in single plates (45 → 47.5 → 50), not pairs. Both plates of every
+ * pair are free for the one sleeve.
+ */
+function landmineLoads(bar: number, plates: PlateSpec[]): number[] {
+  const single = plates.map(p => ({ ...p, pairs: p.pairs * 2 }))
+  return barbellLoads(0, single).map(both => round2(bar + both / 2))
+}
+
+/**
+ * Rough force at the hand on a landmine, in lb. The floor carries about half the bar;
+ * plates sit just inside the grip, so roughly 85% of their weight is felt. For
+ * reference only: it shifts with bar length, grip and angle, so progress is tracked on
+ * bar + plates, which is exact.
+ */
+export function landmineHandLoad(total: number, bar: number): number {
+  return Math.round(0.5 * bar + 0.85 * Math.max(0, total - bar))
+}
+
 /** Sorted list of every weight the profile can load for this kind, or null if unconstrained. */
 export function achievableLoads(kind: EquipmentKind, profile: EquipmentProfile): number[] | null {
   switch (kind) {
     case 'barbell': return barbellLoads(profile.barWeight, profile.plates)
     case 'ezbar': return barbellLoads(profile.ezBarWeight, profile.plates)
+    case 'landmine': return landmineLoads(profile.barWeight, profile.plates)
     case 'dumbbell': return rangeLoads(profile.dumbbellMin, profile.dumbbellMax, profile.dumbbellStep)
     case 'stack': return rangeLoads(profile.stackMin, profile.stackMax, profile.stackStep)
     default: return null

@@ -20,20 +20,20 @@ export const PROGRESSION_TYPE_META: ProgressionTypeMeta[] = [
   {
     type: 'double',
     label: 'Double Progression',
-    description: 'Increase reps session-to-session; once max reps are hit, bump weight and reset.',
+    description: 'Add reps session to session; once every set reaches the top of the range, add weight and reset the reps.',
     template: v => ({ if: 'all_reps', then: `${v} += 5` }),
   },
   {
     type: 'dynamic_double',
     label: 'Dynamic Double Progression',
     description: 'Auto-regulates load based on effort; progress weight only when reps and effort both meet threshold.',
-    template: v => ({ if: 'all_reps and effort <= 3', then: `${v} += 2.5`, else: `${v} = round5(${v} * 0.95)` }),
+    template: v => ({ if: 'all_reps and effort <= 3', then: `${v} += 2.5` }),
   },
   {
     type: 'triple',
     label: 'Triple Progression',
     description: 'Progress through reps, then sets, then weight across consecutive sessions.',
-    template: v => ({ if: 'all_reps and effort <= 2', then: `${v} += 2.5`, else: `${v} = round5(${v} * 0.9)` }),
+    template: v => ({ if: 'all_reps and effort <= 2', then: `${v} += 2.5` }),
   },
   {
     type: 'step_loading',

@@ -96,10 +96,17 @@ const MISSED_REPS_REST_OPTIONS = [
   { label: '+60s', value: 60 },
 ]
 
+const SUPERSET_REST_OPTIONS: { label: string; value: number | null }[] = [
+  { label: 'None', value: 0 },
+  { label: '15s', value: 15 },
+  { label: '30s', value: 30 },
+  { label: 'Full rest', value: null },
+]
+
 export function SettingsPage() {
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [isVersionModalOpen, setIsVersionModalOpen] = useState(false)
-  const { startDelaySeconds, setStartDelay, missedRepsExtraRestSeconds, setMissedRepsExtraRest, autoAdvanceSegments, setAutoAdvanceSegments, weekStartsOn, setWeekStartsOn } = useSettingsStore()
+  const { startDelaySeconds, setStartDelay, missedRepsExtraRestSeconds, setMissedRepsExtraRest, supersetRestSeconds, setSupersetRest, autoAdvanceSegments, setAutoAdvanceSegments, weekStartsOn, setWeekStartsOn } = useSettingsStore()
   const { user, signOut } = useAuthStore()
 
   const latestCommitDate =
@@ -188,6 +195,30 @@ export function SettingsPage() {
               onClick={() => setMissedRepsExtraRest(opt.value)}
               className={`px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors ${
                 missedRepsExtraRestSeconds === opt.value
+                  ? 'bg-sky-500 border-sky-500 text-slate-950'
+                  : 'bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-500'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+        <h2 className="font-medium">Rest between superset exercises</h2>
+        <p className="text-sm text-slate-400">
+          Time to change over from one exercise to its partner. The full rest comes once the round is done.
+          Pick “Full rest” if you alternate exercises but recover after each one.
+        </p>
+        <div className="flex gap-2 flex-wrap">
+          {SUPERSET_REST_OPTIONS.map(opt => (
+            <button
+              key={opt.label}
+              type="button"
+              onClick={() => setSupersetRest(opt.value)}
+              className={`px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors ${
+                supersetRestSeconds === opt.value
                   ? 'bg-sky-500 border-sky-500 text-slate-950'
                   : 'bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-500'
               }`}

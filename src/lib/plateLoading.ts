@@ -140,6 +140,11 @@ export function platesForLoad(bar: number, plates: PlateSpec[], load: number): n
   return fill ? fill.sort((a, b) => b - a) : null
 }
 
+/** Same for a landmine, where every plate goes on the one free end. */
+export function landminePlatesForLoad(bar: number, plates: PlateSpec[], load: number): number[] | null {
+  return platesForLoad(0, plates.map(p => ({ ...p, pairs: p.pairs * 2 })), 2 * (load - bar))
+}
+
 type Cost = [moves: number, plates: number, deviation: number]
 const less = (a: Cost, b: Cost) => a[0] !== b[0] ? a[0] < b[0] : a[1] !== b[1] ? a[1] < b[1] : a[2] < b[2] - 1e-9
 const add = (a: Cost, b: Cost): Cost => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]

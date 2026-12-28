@@ -37,12 +37,21 @@ describe('per-exercise progression', () => {
       weightsActual: {
         exercises: [
           { exercise: 'Squat', sets: [done(8), done(8)] },
-          { exercise: 'Bench', sets: [done(10), done(9)] },
+          { exercise: 'Bench', sets: [done(10), done(7)] },
           { exercise: 'Row', sets: [{ actualReps: 12, completed: false }, { actualReps: 12, completed: false }] },
         ],
       },
     }, slot)
     expect(useProgramStore.getState().getVars('p')).toEqual({ squat: 160, bench: 75, row: 30 })
+  })
+
+  it('holds, without backing off, when reps are inside the range', () => {
+    useOutcomeStore.getState().logOutcomeWithProgression({
+      workoutInstanceId: makeWorkoutInstanceId('p', '2026-10-20'),
+      completionState: 'completed',
+      weightsActual: { exercises: [{ exercise: 'Bench', sets: [done(10), done(9)] }] },
+    }, slot)
+    expect(useProgramStore.getState().getVars('p').bench).toBe(85)
   })
 
   it('does not add weight below the top of the range even when the workout is completed', () => {
