@@ -753,7 +753,7 @@ export function buildPRFlagsMap(
  *   - a date in `additionalDates` (e.g. mobility completions).
  *
  * `skip` entries alone do NOT count — that is the deliberate rule shared by
- * `computeHistoryStats` (global streak) and `computePlanStreak` (plan streak).
+ * `computeHistoryStats`.
  *
  * @param entries          History entries to inspect.
  * @param extras           Extra workout entries to inspect.
@@ -780,77 +780,6 @@ export function getStreakDatesSet(
     for (const d of additionalDates) streakable.add(d)
   }
   return streakable
-}
-
-// ── Plan-scoped streak ────────────────────────────────────────────────────────
-
-/**
- * Compute the current consecutive-day streak for a single plan, or across all
- * plans when `planId` is null.
- *
- * Counts backward from `today` (inclusive) while each day has at least one
- * of the following (scoped to `planId` when given):
- *   - a `complete` or `day_off` rotation entry, OR
- *   - any extra workout entry, OR
- *   - a date in `additionalDates` (e.g. mobility completions).
- *
- * A `skip` entry alone does NOT count — the same deliberate rule as the
- * global streak in `computeHistoryStats`.
- *
- * `planId: null` computes a habit streak that survives switching the active
- * plan — a completed workout counts toward it no matter which plan it
- * belonged to.
- *
- * Returns 0 if today has no qualifying activity.
- */
-export function computePlanStreak(
-  planId: string | null,
-  entries: HistoryEntry[],
-  extras: ExtraWorkoutEntry[],
-  today: string,
-  additionalDates?: Set<string>,
-): number {
-  const streakable = getStreakDatesSet(entries, extras, planId, additionalDates)
-
-  let streak = 0
-  let cursor = today
-  while (streakable.has(cursor)) {
-    streak++
-    cursor = shiftDay(cursor, -1)
-  }
-  return streak
-}
-
-// ── Current streak date set ───────────────────────────────────────────────────
-
-/**
- * Return the set of YYYY-MM-DD dates that form the current consecutive streak.
- *
- * Walks backward from `today` (inclusive) through `getStreakDatesSet` dates
- * until a gap is found, collecting each date. The result is the same set of
- * dates that `computePlanStreak` counts; this variant surfaces the dates
- * themselves so callers can highlight them in a calendar view.
- *
- * The same plan-scoping rules as `getStreakDatesSet` / `computePlanStreak`
- * apply: pass `planId` to scope to one plan, or omit for the global streak.
- *
- * Returns an empty set when today has no qualifying activity.
- */
-export function computeCurrentStreakDates(
-  entries: HistoryEntry[],
-  extras: ExtraWorkoutEntry[],
-  today: string,
-  planId?: string | null,
-  additionalDates?: Set<string>,
-): Set<string> {
-  const streakable = getStreakDatesSet(entries, extras, planId, additionalDates)
-  const result = new Set<string>()
-  let cursor = today
-  while (streakable.has(cursor)) {
-    result.add(cursor)
-    cursor = shiftDay(cursor, -1)
-  }
-  return result
 }
 
 // ── Consecutive-skip counter ─────────────────────────────────────────────────

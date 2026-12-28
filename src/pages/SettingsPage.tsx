@@ -4,6 +4,7 @@ import { Modal } from '../components/shared/Modal'
 import { useSettingsStore } from '../store/settingsStore'
 import { useAuthStore } from '../store/authStore'
 import { EquipmentSettings } from '../components/settings/EquipmentSettings'
+import { WeeklyGoalSettings } from '../components/settings/WeeklyGoalSettings'
 import { SyncBackupSettings } from '../components/settings/SyncBackupSettings'
 
 const REFRESH_TIMEOUT_MS = 3000
@@ -160,6 +161,11 @@ export function SettingsPage() {
       </header>
 
       <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+        <h2 className="font-medium">Weekly goals</h2>
+        <WeeklyGoalSettings />
+      </section>
+
+      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
         <h2 className="font-medium">Set timer start delay</h2>
         <p className="text-sm text-slate-400">
           Countdown before the set timer starts — tap play, then get to your weights before the clock starts.
@@ -251,9 +257,9 @@ export function SettingsPage() {
       </section>
 
       <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-        <h2 className="font-medium">Calendar week start</h2>
+        <h2 className="font-medium">Week start</h2>
         <p className="text-sm text-slate-400">
-          Choose which day begins each week on the calendar.
+          Choose which day begins each week, on the calendar and for your weekly goals.
         </p>
         <div className="flex gap-2">
           {([{ label: 'Sunday', value: 0 }, { label: 'Monday', value: 1 }] as const).map(opt => (

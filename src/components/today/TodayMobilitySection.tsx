@@ -1,12 +1,15 @@
 import { CheckCircle2, Play, Plus, RotateCcw, Settings2, Zap } from 'lucide-react'
 import type { MobilityCompletion, MobilityExercise } from '../../store/mobilityStore'
 import { totalTimedSec } from '../../lib/mobilityLibrary'
+import type { GoalStatus } from '../../lib/weeklyGoals'
 import { MobilityRoutineSwitcher } from './MobilityRoutineSwitcher'
 
 interface TodayMobilitySectionProps {
   mobilityRoutine: MobilityExercise[]
   mobilityCompletion: MobilityCompletion | null
   mobilityInProgress: boolean
+  /** This week against the mobility goal. */
+  goal: GoalStatus
   /** Exercises fully logged in today's in-progress session. */
   mobilityDraftDoneCount: number
   onUndoCompletion: () => void
@@ -19,6 +22,7 @@ export function TodayMobilitySection({
   mobilityRoutine,
   mobilityCompletion,
   mobilityInProgress,
+  goal,
   mobilityDraftDoneCount,
   onUndoCompletion,
   onOpenTracker,
@@ -30,6 +34,9 @@ export function TodayMobilitySection({
     : 0
   // Exercises added mid-session aren't part of the routine, so count against it.
   const doneCount = mobilityRoutine.length - remainingCount
+  const goalNote = goal.target === 0 ? null
+    : goal.count >= goal.target ? 'weekly goal met'
+    : `${goal.target - goal.count} to go this week`
   return (
     <section>
       <div className="flex items-center justify-between mb-2">
@@ -51,7 +58,7 @@ export function TodayMobilitySection({
           className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-dashed border-slate-700/60 text-slate-600 hover:text-slate-400 hover:border-slate-600 transition-colors text-xs"
         >
           <Plus size={13} />
-          Set up daily mobility routine
+          Set up a mobility routine
         </button>
       ) : mobilityCompletion ? (
         <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-teal-500/12 border border-teal-500/30">
@@ -116,9 +123,9 @@ export function TodayMobilitySection({
         >
           <Zap size={14} className="text-teal-400 flex-shrink-0" />
           <div className="flex-1 min-w-0 text-left">
-            <p className="text-sm text-slate-300 font-medium">Daily Mobility</p>
+            <p className="text-sm text-slate-300 font-medium">Mobility routine</p>
             <p className="text-xs text-slate-500 mt-0.5">
-              {mobilityRoutine.length} exercise{mobilityRoutine.length === 1 ? '' : 's'} · ~{Math.ceil(mobilityRoutine.reduce((s, e) => s + totalTimedSec(e.sets), 0) / 60)} min
+              {mobilityRoutine.length} exercise{mobilityRoutine.length === 1 ? '' : 's'} · ~{Math.ceil(mobilityRoutine.reduce((s, e) => s + totalTimedSec(e.sets), 0) / 60)} min{goalNote && ` · ${goalNote}`}
             </p>
           </div>
           <Play size={14} className="text-slate-500 flex-shrink-0" />

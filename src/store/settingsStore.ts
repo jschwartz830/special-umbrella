@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { format } from 'date-fns'
+import { DEFAULT_WEEKLY_GOALS, withGoal, type WeekCounts, type WeeklyGoal } from '../lib/weeklyGoals'
 import { DEFAULT_EQUIPMENT, type EquipmentLocation, type EquipmentProfile } from '../lib/equipment'
 
 interface SettingsState {
@@ -19,6 +21,9 @@ interface SettingsState {
   /** Calendar week start day: 0 = Sunday (US default), 1 = Monday (ISO/international). */
   weekStartsOn: 0 | 1
   setWeekStartsOn: (day: 0 | 1) => void
+  /** Weekly targets over time, oldest first; the last one is current. */
+  weeklyGoals: WeeklyGoal[]
+  setWeeklyGoal: (patch: Partial<WeekCounts>) => void
   /** Equipment available at each location; drives which weights are offered/pre-filled. */
   equipment: Record<EquipmentLocation, EquipmentProfile>
   setEquipment: (location: EquipmentLocation, patch: Partial<EquipmentProfile>) => void
@@ -44,6 +49,8 @@ export const useSettingsStore = create<SettingsState>()(
       setSupersetRest: (s) => set({ supersetRestSeconds: s }),
       weekStartsOn: 0,
       setWeekStartsOn: (day) => set({ weekStartsOn: day }),
+      weeklyGoals: DEFAULT_WEEKLY_GOALS,
+      setWeeklyGoal: (patch) => set({ weeklyGoals: withGoal(get().weeklyGoals, patch, format(new Date(), 'yyyy-MM-dd')) }),
       equipment: DEFAULT_EQUIPMENT,
       setEquipment: (location, patch) => set({
         equipment: { ...get().equipment, [location]: { ...get().equipment[location], ...patch } },
@@ -54,7 +61,7 @@ export const useSettingsStore = create<SettingsState>()(
     }),
     {
       name: 'wpt_settings',
-      version: 2,
+      version: 3,
       migrate: migrateSettingsState,
     },
   ),
@@ -71,6 +78,7 @@ export function migrateSettingsState(persisted: unknown, _fromVersion: number): 
     missedRepsExtraRestSeconds: s.missedRepsExtraRestSeconds ?? 30,
     supersetRestSeconds: s.supersetRestSeconds === undefined ? 15 : s.supersetRestSeconds,
     weekStartsOn: s.weekStartsOn ?? 0,
+    weeklyGoals: s.weeklyGoals?.length ? s.weeklyGoals : DEFAULT_WEEKLY_GOALS,
     equipment: {
       home: { ...DEFAULT_EQUIPMENT.home, ...s.equipment?.home },
       gym: { ...DEFAULT_EQUIPMENT.gym, ...s.equipment?.gym },

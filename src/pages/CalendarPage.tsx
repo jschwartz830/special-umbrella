@@ -41,7 +41,7 @@ import { usePlanStore } from '../store/planStore'
 import { findPreviousSetsByExercise } from '../lib/previousSetsHelper'
 import { formatWorkoutForClipboard } from '../lib/shareWorkout'
 import { WORKOUT_TYPE_OPTIONS, WORKOUT_META } from '../lib/constants'
-import { computeCurrentStreakDates } from '../lib/historyStats'
+import { useWeeklyGoals } from '../hooks/useWeeklyGoals'
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
@@ -112,11 +112,7 @@ export function CalendarPage() {
     [year, month, plan, entries, overrides, today, weekStartsOn, extraEntries],
   )
 
-  const streakDatesSet = useMemo(() => {
-    if (!plan) return new Set<string>()
-    const mobilityDates = new Set(Object.keys(mobilityCompletions))
-    return computeCurrentStreakDates(entries, extraEntries, todayStr, plan.id, mobilityDates)
-  }, [plan, entries, extraEntries, todayStr, mobilityCompletions])
+  const goalWeeks = useWeeklyGoals().workouts.metWeeks
 
   function prevMonth() {
     if (month === 0) { setYear(y => y - 1); setMonth(11) }
@@ -386,7 +382,10 @@ export function CalendarPage() {
           {/* Calendar grid */}
           <div className="space-y-0.5">
             {weeks.map((week, wi) => (
-              <div key={wi} className="grid grid-cols-7 gap-0.5">
+              <div key={wi} className="relative grid grid-cols-7 gap-0.5">
+                {goalWeeks.has(week[0].date) && (
+                  <span role="img" aria-label="Weekly goal met" className="absolute -left-2 inset-y-1 w-1 rounded-full bg-amber-400" />
+                )}
                 {week.map(cell => {
                   const rd = cell.resolvedDay
                   const isUnlogged = rd?.status === 'past_unlogged'
@@ -400,7 +399,6 @@ export function CalendarPage() {
                   const hasLogs = extras.length > 0 || offPlan.length > 0
                   const showPlanSlots = !!rd && cell.isCurrentMonth && !isUnlogged && !isDayOff && !hasFutureDayOff
                   const hasMobility = cell.isCurrentMonth && !!mobilityCompletions[cell.date]
-                  const isOnStreak = cell.isCurrentMonth && streakDatesSet.has(cell.date)
 
                   const bgClass = cell.isToday
                     ? 'bg-sky-500 text-white'
@@ -453,9 +451,6 @@ export function CalendarPage() {
                       {(isDayOff || hasFutureDayOff) && cell.isCurrentMonth && (
                         <Coffee size={8} className="mt-0.5 opacity-70" />
                       )}
-                      {isOnStreak && (
-                        <span className="w-1 h-1 rounded-full bg-amber-400 mt-0.5 flex-shrink-0" />
-                      )}
                     </button>
                   )
                 })}
@@ -472,7 +467,7 @@ export function CalendarPage() {
             <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-amber-500/10 inline-block" />Day Off</span>
             <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-slate-800 inline-block" />Skipped</span>
             <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm ring-1 ring-emerald-400 inline-block" />Mobility</span>
-            <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block" />Streak</span>
+            <span className="flex items-center gap-1.5"><span className="w-1 h-3 rounded-full bg-amber-400 inline-block" />Weekly goal met</span>
           </div>
       </>
 

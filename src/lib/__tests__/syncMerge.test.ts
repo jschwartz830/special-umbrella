@@ -116,6 +116,14 @@ describe('mergeStore', () => {
     expect(data).toEqual({ focusMode: true, weekStartsOn: 1 })
   })
 
+  it('keeps weekly goal changes from both devices, newest last', () => {
+    const goal = (from: string, workouts: number) => ({ from, workouts, mobility: 3 })
+    const start = goal('', 3)
+    const { data } = merge('wpt_settings', { weeklyGoals: [start] },
+      { weeklyGoals: [start, goal('2026-06-20', 5)] }, { weeklyGoals: [start, goal('2026-06-10', 4)] })
+    expect(data.weeklyGoals).toEqual([start, goal('2026-06-10', 4), goal('2026-06-20', 5)])
+  })
+
   it('has a spec covering every collection of every synced store', () => {
     for (const { name, store } of STORES) {
       for (const [field, value] of Object.entries(serializeState(store.getState()))) {

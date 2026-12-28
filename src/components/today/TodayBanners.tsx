@@ -131,19 +131,19 @@ export function TodayBanners({
         </div>
       )}
 
-      {/* Streak milestone celebration — shown once per milestone per plan */}
+      {/* Streak milestone celebration — shown once per milestone */}
       {!planExpired && streakMilestone !== null && !streakMilestoneDismissed && (
         <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20">
           <span className="text-sm flex-shrink-0" role="img" aria-label="fire">🔥</span>
           <div className="flex-1 min-w-0">
-            <p className="text-xs text-amber-300 font-medium">{streakMilestone}-day streak!</p>
+            <p className="text-xs text-amber-300 font-medium">{streakMilestone} weeks in a row!</p>
             <p className="text-xs text-amber-400/70">
-              {streakMilestone >= 365
-                ? 'One full year of consistency — incredible.'
-                : streakMilestone >= 90
+              {streakMilestone >= 52
+                ? 'A full year of hitting your goal — incredible.'
+                : streakMilestone >= 12
                 ? 'Three months strong. Keep it up!'
-                : streakMilestone >= 30
-                ? 'A full month of consistency!'
+                : streakMilestone >= 4
+                ? 'A full month of hitting your goal!'
                 : 'Keep the momentum going!'}
             </p>
           </div>

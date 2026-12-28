@@ -8,7 +8,7 @@ A rotation-based workout plan tracker, installable as a PWA. Built with React, T
 
 - **Today**: today's workout from the active plan, with set and rest timers, run segments, mobility routines and quick ad-hoc logging
 - **Calendar**: projected schedule plus retroactive logging and editing
-- **History**: stats, streaks, personal records, weekly and day-of-week breakdowns, CSV import/export
+- **History**: stats, weekly-goal streak, personal records, weekly and day-of-week breakdowns, CSV import/export
 - **Plans**: build plans by hand, or import YAML programs (5/3/1, Couch to 5K, and others; see [`docs/workout-yaml-schema.md`](docs/workout-yaml-schema.md))
 - **Sync and backup**: data lives in `localStorage` and syncs to Supabase, with offline retry and conflict handling. Settings has full JSON export and restore.
 

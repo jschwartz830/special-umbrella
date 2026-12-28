@@ -35,7 +35,6 @@ export function CompletedWorkoutsRing({ count, percent, accessibilityLabel, size
 }
 
 interface TodayHabitSummaryProps {
-  planStreak: number
   totalCompleted: number
   cycleProgress: RotationCycleProgress | null
   planCompletionPercent: number
@@ -43,7 +42,6 @@ interface TodayHabitSummaryProps {
 }
 
 export function TodayHabitSummary({
-  planStreak,
   totalCompleted,
   cycleProgress,
   planCompletionPercent,
@@ -51,11 +49,6 @@ export function TodayHabitSummary({
 }: TodayHabitSummaryProps) {
   return (
     <div className="flex items-center gap-4 px-0.5">
-      <div className="flex items-center gap-1.5">
-        <span className="text-lg leading-none">🔥</span>
-        <span className="text-sm font-bold text-white">{planStreak}</span>
-        <span className="text-xs text-slate-400">streak</span>
-      </div>
       <div className="flex items-center gap-1.5">
         <span className="text-sm font-bold text-white">{totalCompleted}</span>
         <span className="text-xs text-slate-400">workouts</span>
