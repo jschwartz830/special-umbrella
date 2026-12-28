@@ -31,7 +31,7 @@ export function OutcomeMetrics({
     if (!spec.progress) continue
     const result = evaluateExerciseProgress(spec, loggedByName.get(spec.exercise))
     if (result === 'hit') progressing.push(spec.exercise)
-    else if (result === 'missed') holding.push(spec.exercise)
+    else if (result === 'missed' || result === 'in_range') holding.push(spec.exercise)
   }
 
   const mobilityExercises = outcome.mobilityActual?.exercises ?? []

@@ -403,8 +403,8 @@ export function HistoryPage() {
       }
     }
 
-    const slot = outcomeTarget.planDay.slots[0] ?? { id: '', type: 'other' as WorkoutType, name: '' }
-    logOutcomeWithProgression(finalOutcome, slot)
+    // Every part of the day counts: lifts after a run progress too.
+    logOutcomeWithProgression(finalOutcome, outcomeTarget.planDay.slots)
     // Read fresh store state — `entries` closure is stale if updateEntryDate ran above.
     // When the move was blocked (destEntry existed), the entry stays at originalDate.
     const freshEntries = useHistoryStore.getState().entries

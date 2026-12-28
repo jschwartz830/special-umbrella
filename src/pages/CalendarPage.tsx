@@ -253,10 +253,9 @@ export function CalendarPage() {
       }
     }
 
-    // Find the slot for progression tracking (null-safe fallback)
     const planDay = outcomeTarget.planDay
-    const slot = planDay.slots[0] ?? { id: '', type: 'other' as WorkoutType, name: '' }
-    logOutcomeWithProgression(finalOutcome, slot)
+    // Every part of the day counts: lifts after a run progress too.
+    logOutcomeWithProgression(finalOutcome, planDay.slots)
 
     // Ensure the history entry action is synced to the completion state.
     // Read from the live store — if the date changed, updateEntryDate already

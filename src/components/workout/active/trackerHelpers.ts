@@ -1,5 +1,6 @@
 import type { ExerciseSpec, WarmupRampSpec } from '../../../types/program'
 import type { LoggedSetActual } from '../../../modules/workout-outcomes/types'
+import { parseRepRange } from '../../../modules/workout-outcomes/prescription'
 
 export interface SetTrackState {
   setElapsedSeconds: number
@@ -11,6 +12,8 @@ export interface SetTrackState {
   restSeconds: number | null
   actualRestSeconds: number | null
   resolvedLoadLbs: number | null
+  /** Set when the program's own variables decide the weight; lifting less isn't a hit. */
+  prescribedLoad?: number | null
   isWarmup?: boolean
   /** True when the set is measured in seconds (duration-based) rather than reps. */
   isTimed?: boolean
@@ -29,6 +32,8 @@ export interface ExerciseTrackState {
   previousSets?: LoggedSetActual[]
   addedDuringWorkout?: boolean
   progressionMode?: string
+  /** The user pressed Suppress: log the sets as done, but don't progress the lift. */
+  progressionHeld?: boolean
   supersetGroupId?: string
   /** Rep-ladder position, e.g. "Ladder session 3/24 · max 5". */
   ladderStatus?: string
@@ -58,38 +63,6 @@ export function warmupRepsForIndex(warmup: ExerciseSpec['warmup'], index: number
   return [8, 5, 3, 2, 1][index] ?? 1
 }
 
-
-function parseRepRange(reps: number | string | null | undefined): { low: number; high: number } | null {
-  if (reps == null || typeof reps === 'number') return null
-  const m = reps.match(/^\s*(\d+)\s*[-–]\s*(\d+)\s*$/)
-  if (!m) return null
-  return { low: parseInt(m[1]), high: parseInt(m[2]) }
-}
-
-export function resolveDoubleProgressionTarget(
-  reps: number | string | null | undefined,
-  prevReps: number | null | undefined,
-): number | string | null {
-  if (reps == null) return null
-  const range = parseRepRange(reps)
-  if (!range) return typeof reps === 'string' ? reps : reps
-  const { low, high } = range
-  if (prevReps == null) return low
-  if (prevReps >= high) return low
-  return Math.min(prevReps + 1, high)
-}
-
-/**
- * Double progression: true when last session's set reached the top of the rep range,
- * so today's set resets to the bottom of the range and the load should go up a step.
- */
-export function doubleProgressionLoadUp(
-  reps: number | string | null | undefined,
-  prevReps: number | null | undefined,
-): boolean {
-  const range = parseRepRange(reps)
-  return range != null && prevReps != null && prevReps >= range.high
-}
 
 export function resolveActualReps(actualReps: number | null, targetReps: number | string | null): number | null {
   if (typeof actualReps === 'number') return actualReps
@@ -215,6 +188,71 @@ export function findNextSet(
   const working = members.filter(ei => nextIn(ei) !== -1)
   const ei = pick(working, false)
   return { exIdx: ei, setIdx: nextIn(ei) }
+}
+
+export interface RestRules {
+  /** Rest for sets with none planned. */
+  defaultSeconds: number
+  /** Added when a set came in under its target reps. */
+  missedExtraSeconds: number
+  /** Changeover between superset partners; null = each set's full rest. */
+  supersetSeconds: number | null
+}
+
+/**
+ * Rest after finishing a set. Supersets go A1 → B1 → rest → A2 → B2 → rest: partners are
+ * back to back with only a changeover, then the round earns the longest rest any member
+ * asks for, plus the missed-reps extra if any set in it fell short. `exIdx`/`setIdx` is
+ * treated as completed whether or not the state says so yet.
+ */
+export function restAfterSet(
+  exercises: Pick<ExerciseTrackState, 'sets' | 'supersetGroupId'>[],
+  exIdx: number,
+  setIdx: number,
+  rules: RestRules,
+): number {
+  const set = exercises[exIdx].sets[setIdx]
+  const planned = (s: SetTrackState) => s.restSeconds ?? rules.defaultSeconds
+  const missed = (s: SetTrackState) =>
+    missedTargetReps({ ...s, actualReps: resolveActualReps(s.actualReps, s.targetReps) })
+  const alone = planned(set) + (missed(set) ? rules.missedExtraSeconds : 0)
+
+  const groupId = exercises[exIdx].supersetGroupId
+  if (!groupId || rules.supersetSeconds == null) return alone
+
+  // Same kind only: warmups pair with warmups, working sets with working sets.
+  const sameKind = (ei: number) => exercises[ei].sets.filter(s => !!s.isWarmup === !!set.isWarmup)
+  const round = sameKind(exIdx).indexOf(set)
+  const partners = exercises.flatMap((ex, ei) => {
+    const partner = ei !== exIdx && ex.supersetGroupId === groupId ? sameKind(ei)[round] : undefined
+    return partner ? [partner] : []
+  })
+  if (partners.some(s => !s.completed)) return Math.min(rules.supersetSeconds, planned(set))
+  const all = [set, ...partners]
+  return Math.max(...all.map(planned)) + (all.some(missed) ? rules.missedExtraSeconds : 0)
+}
+
+/**
+ * Last session's set matching this one: warmup to warmup, working set to working set, so
+ * a different number of warmups doesn't shift the comparison. Older logs don't flag
+ * warmups and match by position.
+ */
+export function matchingPreviousSet(
+  sets: Pick<SetTrackState, 'isWarmup'>[],
+  setIdx: number,
+  previous: LoggedSetActual[] | undefined,
+): LoggedSetActual | undefined {
+  if (!previous?.some(p => p.isWarmup)) {
+    // Unflagged and no longer than today's working sets: it had no warmups.
+    const warm = sets.filter(s => s.isWarmup).length
+    if (previous && warm > 0 && previous.length <= sets.length - warm) {
+      return sets[setIdx].isWarmup ? undefined : previous[setIdx - warm]
+    }
+    return previous?.[setIdx]
+  }
+  const warmup = !!sets[setIdx].isWarmup
+  const nth = sets.slice(0, setIdx).filter(s => !!s.isWarmup === warmup).length
+  return previous.filter(p => !!p.isWarmup === warmup)[nth]
 }
 
 /**

@@ -1,6 +1,7 @@
 import type { SetTrackState } from './trackerHelpers'
 import type { EquipmentKind, EquipmentProfile } from '../../../lib/equipment'
-import { planPlateLoading, describePlateChange, platesForLoad } from '../../../lib/plateLoading'
+import { landmineHandLoad } from '../../../lib/equipment'
+import { planPlateLoading, describePlateChange, platesForLoad, landminePlatesForLoad } from '../../../lib/plateLoading'
 
 /**
  * Re-pick a barbell lift's warmup weights for quick loading (fewest plate changes,
@@ -51,6 +52,7 @@ export function plateNoteFor(s: Pick<SetTrackState, 'plateNote' | 'plateNoteLoad
 /**
  * "Plates: 45/25/10 per side" for a barbell / EZ-bar set's weight, "Plates: empty bar", or
  * "Plates: can't load with your plates". Null for other equipment or no weight yet.
+ * A landmine reads "Plates: 10/2.5 on one end · ≈33 lb in hand".
  * Uses the warmup plan's stack while the weight is unchanged so it matches the loading note.
  */
 export function plateLineFor(
@@ -58,10 +60,16 @@ export function plateLineFor(
   kind: EquipmentKind,
   profile: EquipmentProfile,
 ): string | null {
-  if (kind !== 'barbell' && kind !== 'ezbar') return null
+  if (kind !== 'barbell' && kind !== 'ezbar' && kind !== 'landmine') return null
   const load = s.actualLoad ?? s.resolvedLoadLbs
   if (load == null || !(load > 0)) return null
   const bar = kind === 'ezbar' ? profile.ezBarWeight : profile.barWeight
+  if (kind === 'landmine') {
+    const plates = landminePlatesForLoad(bar, profile.plates, load)
+    if (plates == null) return load < bar ? `Plates: below the ${bar} lb bar` : "Plates: can't load with your plates"
+    const what = plates.length === 0 ? 'empty bar' : `${plates.join('/')} on one end`
+    return `Plates: ${what} · ≈${landmineHandLoad(load, bar)} lb in hand`
+  }
   const stack = s.platePerSide && s.plateNoteLoad === load
     ? s.platePerSide
     : platesForLoad(bar, profile.plates, load)

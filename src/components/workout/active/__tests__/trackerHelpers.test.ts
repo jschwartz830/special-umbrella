@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { missedTargetReps, findNextSet, timedTargetSecs, doubleProgressionLoadUp, type SetTrackState } from '../trackerHelpers'
+import { missedTargetReps, findNextSet, timedTargetSecs, restAfterSet, matchingPreviousSet, type SetTrackState } from '../trackerHelpers'
 
 describe('missedTargetReps', () => {
   it('flags a numeric target that was not reached', () => {
@@ -102,12 +102,54 @@ describe('timedTargetSecs', () => {
   })
 })
 
-describe('doubleProgressionLoadUp', () => {
-  it('bumps load only when last session hit the top of the range', () => {
-    expect(doubleProgressionLoadUp('10-12', 12)).toBe(true)
-    expect(doubleProgressionLoadUp('10-12', 13)).toBe(true)
-    expect(doubleProgressionLoadUp('10-12', 11)).toBe(false)
-    expect(doubleProgressionLoadUp('10-12', null)).toBe(false)
-    expect(doubleProgressionLoadUp(10, 12)).toBe(false)
+describe('restAfterSet', () => {
+  const s = (patch: Partial<SetTrackState> = {}): SetTrackState => ({
+    setElapsedSeconds: 0, completed: false, actualReps: 8, actualLoad: 50, targetReps: 8, targetLoad: null,
+    restSeconds: 60, actualRestSeconds: null, resolvedLoadLbs: 50, ...patch,
+  })
+  const rules = { defaultSeconds: 90, missedExtraSeconds: 30, supersetSeconds: 15 }
+  const pair = (a: SetTrackState[], b: SetTrackState[]) => [
+    { sets: a, supersetGroupId: 'g' }, { sets: b, supersetGroupId: 'g' },
+  ]
+
+  it('a lone exercise gets its own rest, plus extra after a miss', () => {
+    expect(restAfterSet([{ sets: [s()] }], 0, 0, rules)).toBe(60)
+    expect(restAfterSet([{ sets: [s({ actualReps: 6 })] }], 0, 0, rules)).toBe(90)
+    expect(restAfterSet([{ sets: [s({ restSeconds: null })] }], 0, 0, rules)).toBe(90)
+  })
+
+  it('superset: changeover mid-round, then the longest rest once the round is done', () => {
+    expect(restAfterSet(pair([s(), s()], [s({ restSeconds: 120 }), s()]), 0, 0, rules)).toBe(15)
+    expect(restAfterSet(pair([s({ completed: true }), s()], [s({ restSeconds: 120 }), s()]), 1, 0, rules)).toBe(120)
+  })
+
+  it('superset: a miss anywhere in the round lengthens the round rest', () => {
+    expect(restAfterSet(pair([s({ completed: true, actualReps: 5 })], [s()]), 1, 0, rules)).toBe(90)
+  })
+
+  it('superset: a partner with no sets left means normal rest', () => {
+    expect(restAfterSet(pair([s({ completed: true }), s()], [s({ completed: true })]), 0, 1, rules)).toBe(60)
+  })
+
+  it('superset: warmups pair with warmups', () => {
+    const w = s({ isWarmup: true })
+    expect(restAfterSet(pair([w, s()], [s()]), 0, 0, rules)).toBe(60)
+    expect(restAfterSet(pair([w, s()], [s({ isWarmup: true }), s()]), 0, 0, rules)).toBe(15)
+  })
+
+  it('"Full rest" turns the changeover off', () => {
+    expect(restAfterSet(pair([s()], [s()]), 0, 0, { ...rules, supersetSeconds: null })).toBe(60)
+  })
+})
+
+describe('matchingPreviousSet', () => {
+  const w = { isWarmup: true }
+  it('lines up working sets when the number of warmups changed', () => {
+    const prev = [{ isWarmup: true, actualReps: 8 }, { actualReps: 5 }, { actualReps: 4 }]
+    expect(matchingPreviousSet([w, w, {}, {}], 2, prev)?.actualReps).toBe(5)
+    expect(matchingPreviousSet([w, w, {}, {}], 1, prev)).toBeUndefined()
+  })
+  it('last time had no warmups at all', () => {
+    expect(matchingPreviousSet([w, {}, {}], 1, [{ actualReps: 5 }, { actualReps: 4 }])?.actualReps).toBe(5)
   })
 })

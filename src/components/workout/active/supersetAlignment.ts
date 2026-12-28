@@ -159,7 +159,7 @@ function setWorking(sets: SetTrackState[], target: number): SetTrackState[] {
     return [...warm, ...next]
   }
   const last = work[work.length - 1]
-  const added = Array.from({ length: target - work.length }, () => blankSet(last, {}))
+  const added = Array.from({ length: target - work.length }, () => blankSet(last, { prescribedLoad: last?.prescribedLoad }))
   return [...warm, ...work, ...added]
 }
 

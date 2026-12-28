@@ -1,5 +1,7 @@
 // ── Workout Outcome Types ─────────────────────────────────────────────────────
 
+import type { RunProgressionState } from '../run-adaptation/types'
+
 export type WorkoutCompletionState =
   | 'planned'
   | 'completed'
@@ -33,6 +35,12 @@ export interface LoggedSetActual {
   isWarmup?: boolean
   /** Duration-based set: targetReps / actualReps hold seconds, not reps. */
   isTimed?: boolean
+  /** Weight the program asked for (lb), after rounding to loadable plates. Lifting less isn't a hit. */
+  prescribedLoad?: number | null
+  /** The user held this lift's progression; next session repeats this one. */
+  progressionHeld?: boolean
+  /** Session was rated 5/5 effort. Filled in when read back as "last time"; never saved. */
+  maxEffort?: boolean
 }
 
 export interface LoggedExerciseActual {
@@ -76,6 +84,17 @@ export interface ProgressionRecommendation {
   note: string
 }
 
+/**
+ * What logging a workout changed, so that editing it re-judges it instead of
+ * progressing twice, and undoing it puts the numbers back.
+ */
+export interface ProgressionReceipt {
+  /** Program variables right before and after this workout's rules ran. */
+  vars?: { before: Record<string, number>; after: Record<string, number> }
+  /** Run targets by progression group: the state before, and the `updatedAt` of the one written. */
+  runs?: Record<string, { before: RunProgressionState | null; writtenAt: string }>
+}
+
 export interface WorkoutOutcome {
   /** `${planId}_${calendarDate}` */
   workoutInstanceId: string
@@ -96,6 +115,9 @@ export interface WorkoutOutcome {
   /** The plan day's untracked part (a class, swim, yoga…) was marked done. */
   otherSegmentDone?: boolean | null
   progressionRecommendation?: ProgressionRecommendation | null
+  progressionReceipt?: ProgressionReceipt
+  /** Lifts were done at deload volume; the next session progresses from the one before. */
+  isDeload?: boolean
 }
 
 // ── Mapping helpers ───────────────────────────────────────────────────────────

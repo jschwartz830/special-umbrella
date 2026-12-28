@@ -19,7 +19,9 @@ describe('topOfRepRange', () => {
 describe('evaluateExerciseProgress', () => {
   it('hits only when every working set reaches the top of the range', () => {
     expect(evaluateExerciseProgress(spec('6-8'), { exercise: 'Squat', sets: [set(8), set(8), set(8)] })).toBe('hit')
-    expect(evaluateExerciseProgress(spec('6-8'), { exercise: 'Squat', sets: [set(8), set(8), set(7)] })).toBe('missed')
+    expect(evaluateExerciseProgress(spec('6-8'), { exercise: 'Squat', sets: [set(8), set(8), set(7)] })).toBe('in_range')
+    expect(evaluateExerciseProgress(spec('6-8'), { exercise: 'Squat', sets: [set(8), set(8), set(5)] })).toBe('missed')
+    expect(evaluateExerciseProgress(spec(5), { exercise: 'Squat', sets: [set(5), set(4)] })).toBe('missed')
   })
 
   it('ignores warmup sets', () => {
@@ -36,6 +38,13 @@ describe('evaluateExerciseProgress', () => {
   it('uses per-set rep targets', () => {
     const perSet = spec(undefined, [{ reps: '6-12' }, { reps: '3-6' }, { reps: '3-6' }])
     expect(evaluateExerciseProgress(perSet, { exercise: 'Squat', sets: [set(12), set(6), set(6)] })).toBe('hit')
-    expect(evaluateExerciseProgress(perSet, { exercise: 'Squat', sets: [set(12), set(6), set(5)] })).toBe('missed')
+    expect(evaluateExerciseProgress(perSet, { exercise: 'Squat', sets: [set(12), set(6), set(5)] })).toBe('in_range')
+  })
+
+  it('taking weight off is a miss, and a held lift fires no rule', () => {
+    const at = (actualLoad: number) => ({ ...set(8), prescribedLoad: 155, actualLoad })
+    expect(evaluateExerciseProgress(spec('6-8'), { exercise: 'Squat', sets: [at(155), at(145)] })).toBe('missed')
+    expect(evaluateExerciseProgress(spec('6-8'), { exercise: 'Squat', sets: [at(155), at(160)] })).toBe('hit')
+    expect(evaluateExerciseProgress(spec('6-8'), { exercise: 'Squat', sets: [{ ...at(155), progressionHeld: true }] })).toBe('incomplete')
   })
 })

@@ -92,7 +92,7 @@ days:
         exercises:
           - { exercise: "Deadlift, Barbell", sets: 2, reps: 5, load: deadlift, rest: 2.75m, progress: { if: all_reps, then: "deadlift += 5" } }
           - { exercise: "Pull Up, Band", sets: 3, reps: "4-6", rest: 90s, progressionType: double, notes: "Assisted; reduce band assistance over time" }
-          - { exercise: "Half-Kneeling Landmine Press", sets: 2, reps: 8, load: landmine, rest: 75s, notes: "Reps per side; start with the empty bar", progress: { if: all_reps, then: "landmine += 5" } }
+          - { exercise: "Half-Kneeling Landmine Press", sets: 2, reps: "8-12", load: landmine, rest: 75s, progressionType: double, notes: "Reps per side; weight = bar + plates on the one end. Start with the empty bar", progress: { if: all_reps, then: "landmine += 2.5" } }
           - { exercise: "Split Squat, Dumbbell", sets: 2, reps: 8, load: db_split, rest: 75s, notes: "Reps per leg; weight per hand", progress: { if: all_reps, then: "db_split += 5" } }
           - { exercise: "Nordic Curl (Assisted)", sets: 2, reps: "3-5", rest: 90s, progressionType: rep_sets }
           - { exercise: "Bent-Knee Single-Leg Calf Raise", sets: 2, reps: 12, rest: 50s, notes: "Reps per leg (soleus)" }

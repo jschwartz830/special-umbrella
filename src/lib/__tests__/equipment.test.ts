@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   DEFAULT_EQUIPMENT, achievableLoads, bestOneRepMax, equipmentKindFor, estimateOneRepMax,
-  generateWarmups, recentOneRepMax, snapToAchievable, stepAchievable, type EquipmentProfile,
+  generateWarmups, landmineHandLoad, recentOneRepMax, snapToAchievable, stepAchievable, type EquipmentProfile,
 } from '../equipment'
 
 const home = DEFAULT_EQUIPMENT.home
@@ -103,5 +103,25 @@ describe('generateWarmups', () => {
     expect(generateWarmups('barbell', home, 60, 45)).toEqual([])
     expect(generateWarmups('none', home, 300, 255)).toEqual([])
     expect(generateWarmups('barbell', home, 0, 255)).toEqual([])
+  })
+})
+
+describe('landmine', () => {
+  it('is recognised by name, even next to "barbell" or "single arm"', () => {
+    for (const n of ['Single Arm Landmine Press', 'Barbell Landmine Row', 'Half-Kneeling Landmine Press', 'Landmine Press Single Arm, Landmine']) {
+      expect(equipmentKindFor(n)).toBe('landmine')
+    }
+  })
+  it('loads one end: bar + single plates', () => {
+    expect(snapToAchievable(20, 'landmine', home)).toBe(45)
+    expect(stepAchievable(45, 1, 'landmine', home)).toBe(47.5)
+    expect(stepAchievable(47.5, 1, 'landmine', home)).toBe(50)
+    expect(stepAchievable(45, 1, 'barbell', home)).toBe(50)
+    // Both plates of a pair fit on the one sleeve.
+    expect(achievableLoads('landmine', home)).toContain(45 + 45 * 4)
+  })
+  it('estimates what the hand feels', () => {
+    expect(landmineHandLoad(45, 45)).toBe(23)
+    expect(landmineHandLoad(70, 45)).toBe(44)
   })
 })
