@@ -5,9 +5,9 @@ import type { RotationCycleProgress, WorkoutCompletionRate } from '../../lib/his
 interface TodayPlanProgressModalProps {
   totalCompleted: number
   planCompletionPercent: number
-  planStreak: number
-  /** All-time longest streak (across all plans). 0 when no qualifying activity exists. */
-  longestStreak: number
+  /** Weeks in a row the workout goal was hit, across all plans. */
+  weekStreak: number
+  bestWeekStreak: number
   weekProgress: { completed: number; total: number } | null
   cycleProgress: RotationCycleProgress | null
   planDurationType: string
@@ -25,8 +25,8 @@ interface TodayPlanProgressModalProps {
 export function TodayPlanProgressModal({
   totalCompleted,
   planCompletionPercent,
-  planStreak,
-  longestStreak,
+  weekStreak,
+  bestWeekStreak,
   weekProgress,
   cycleProgress,
   planDurationType,
@@ -52,16 +52,16 @@ export function TodayPlanProgressModal({
             <span className="text-sm font-semibold text-white">{totalCompleted}</span>
           </div>
           <div className="flex items-center justify-between px-4 py-3">
-            <span className="text-sm text-slate-400">Current streak</span>
+            <span className="text-sm text-slate-400">Weekly goal streak</span>
             <span className="text-sm font-semibold text-white">
-              🔥 {planStreak} day{planStreak === 1 ? '' : 's'}
+              🔥 {weekStreak} week{weekStreak === 1 ? '' : 's'}
             </span>
           </div>
-          {longestStreak > 0 && (
+          {bestWeekStreak > 0 && (
             <div className="flex items-center justify-between px-4 py-3">
               <span className="text-sm text-slate-400">Best streak</span>
               <span className="text-sm font-semibold text-white">
-                {longestStreak} day{longestStreak === 1 ? '' : 's'}
+                {bestWeekStreak} week{bestWeekStreak === 1 ? '' : 's'}
               </span>
             </div>
           )}

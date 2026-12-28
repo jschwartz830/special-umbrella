@@ -48,10 +48,20 @@ export const MERGE_SPECS: Record<string, MergeSpec> = {
     },
   },
   wpt_mobility: { fields: { completions: map, customTemplates: byId } },
-  wpt_settings: { fields: { equipment: map } },
+  wpt_settings: {
+    fields: { equipment: map, weeklyGoals: { kind: 'list', key: (g: { from: string }) => g.from } },
+    fixup: sortWeeklyGoals,
+  },
 }
 
 const NO_SPEC: MergeSpec = { fields: {} }
+
+/** The last weekly goal is the current one, so merged goals must be back in date order. */
+function sortWeeklyGoals(merged: StoreData): StoreData {
+  if (!Array.isArray(merged.weeklyGoals)) return merged
+  const goals = merged.weeklyGoals as { from: string }[]
+  return { ...merged, weeklyGoals: [...goals].sort((a, b) => a.from.localeCompare(b.from)) }
+}
 
 /** Two devices may each have activated a different plan; only `activePlanId` may stay active. */
 function reconcileActivePlan(merged: StoreData): StoreData {

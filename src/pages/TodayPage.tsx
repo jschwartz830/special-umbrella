@@ -19,6 +19,7 @@ import { usePlanActions } from '../hooks/usePlanActions'
 import { useExpiryDismiss } from '../hooks/useExpiryDismiss'
 import { useStallNudgeDismiss } from '../hooks/useStallNudgeDismiss'
 import { useStreakMilestoneDismiss } from '../hooks/useStreakMilestoneDismiss'
+import { useWeeklyGoals } from '../hooks/useWeeklyGoals'
 import { useToday } from '../hooks/useToday'
 import { useHistoryStore } from '../store/historyStore'
 import { useOutcomeStore, makeWorkoutInstanceId, makeExtraWorkoutInstanceId } from '../store/outcomeStore'
@@ -33,7 +34,7 @@ import { completionStateToAction } from '../modules/workout-outcomes/types'
 import { generateRunAdaptationNote, generateDifficultySpacingWarning } from '../modules/recommendation/explanation'
 import { isRunType } from '../modules/workout-metadata/types'
 import { isPlanExpired } from '../engine/rotationEngine'
-import { computeHistoryStats, getUnloggedPastDates, countTotalUnloggedDays, computePlanProgress, countPlanDayCompletions, computePlanStreak, computeConsecutiveSkips, computeLoggedRate, computeRotationCycleProgress, computeWorkoutCompletionRate, computeAverageWorkoutsPerWeek, computeRotationPlanRemaining, buildPRFlagsMap } from '../lib/historyStats'
+import { computeHistoryStats, getUnloggedPastDates, countTotalUnloggedDays, computePlanProgress, countPlanDayCompletions, computeConsecutiveSkips, computeLoggedRate, computeRotationCycleProgress, computeWorkoutCompletionRate, computeAverageWorkoutsPerWeek, computeRotationPlanRemaining, buildPRFlagsMap } from '../lib/historyStats'
 import type { WorkoutCompletionRate } from '../lib/historyStats'
 import type { ResolvedDay, ExtraWorkoutEntry, WorkoutSlot } from '../types'
 import type { WorkoutOutcome, LoggedExerciseActual, MobilityWorkoutActual } from '../modules/workout-outcomes/types'
@@ -60,6 +61,8 @@ import { TodayBanners } from '../components/today/TodayBanners'
 import { TodayUpcomingList } from '../components/today/TodayUpcomingList'
 import { TodayCompletedSection } from '../components/today/TodayCompletedSection'
 import { TodayHabitSummary } from '../components/today/TodayHabitSummary'
+import { TodayWeeklyGoal } from '../components/today/TodayWeeklyGoal'
+import { QuickLogModal } from '../components/today/QuickLogModal'
 import { TodayMobilitySection } from '../components/today/TodayMobilitySection'
 import { TodayPendingCard } from '../components/today/TodayPendingCard'
 import { TodayAdHocWorkout } from '../components/today/TodayAdHocWorkout'
@@ -225,6 +228,7 @@ export function TodayPage() {
   // Ad hoc workout — start-modal trigger and tracker-active flag; full state lives in TodayAdHocWorkout
   const [adHocOpenRequest, setAdHocOpenRequest] = useState(false)
   const [adHocActive, setAdHocActive] = useState(false)
+  const [quickLogOpen, setQuickLogOpen] = useState(false)
   // A draft left by a closed/minimized tracker — today's card offers
   // "Continue" instead of starting the whole routine over.
   const mobilityDraft = mobilityCompletion ? null : readDraftProgress(mobilityInstanceId)
@@ -233,18 +237,10 @@ export function TodayPage() {
   // Progress ring detail modal
   const [showPlanProgressModal, setShowPlanProgressModal] = useState(false)
 
-  // Mobility dates count toward streak — completing mobility on a day keeps the streak alive.
-  // Computed here (before the early-return guard below) since the milestone hook — a
-  // Rules-of-Hooks requirement — must be called unconditionally on every render.
-  const mobilityDateSet = useMemo(() => new Set(Object.keys(mobilityCompletions)), [mobilityCompletions])
-  // Global (not plan-scoped) so switching the active plan doesn't reset the streak — a
-  // completed workout counts toward it regardless of which plan was active that day.
-  const earlyPlanStreak = useMemo(
-    () => (plan ? computePlanStreak(null, allEntries, extraEntries, today, mobilityDateSet) : 0),
-    [plan, allEntries, extraEntries, today, mobilityDateSet],
-  )
+  // Weekly goals span every plan, so switching plans doesn't reset the streak.
+  const weeklyGoals = useWeeklyGoals()
   const { isDismissed: streakMilestoneDismissed, dismiss: dismissStreakMilestone, milestone: streakMilestone } =
-    useStreakMilestoneDismiss(earlyPlanStreak)
+    useStreakMilestoneDismiss(weeklyGoals.workouts.streak)
 
   // Every workout logged today shows as completed, whichever plan (or none) it belongs to.
   const todayExtras = extraEntries
@@ -295,7 +291,11 @@ export function TodayPage() {
   if (!plan || !todayResolved) {
     return (
       <div className="px-4 pt-safe">
-        <div className="pt-12">
+        <div className="pt-6">
+          <TodayWeeklyGoal showMobility={false} onQuickLog={() => setQuickLogOpen(true)} />
+        </div>
+        {quickLogOpen && <QuickLogModal planId={NO_PLAN_ID} today={today} onClose={() => setQuickLogOpen(false)} />}
+        <div className="pt-6">
           <EmptyState
             title="No active plan"
             description="Activate a plan for scheduled workouts, or log a one-off workout now."
@@ -376,12 +376,9 @@ export function TodayPage() {
     tomorrowSlot?.difficulty,
   )
 
-  // Stats for the compact habit row — global (all plans), same reasoning as
-  // earlyPlanStreak above: a completed workout counts regardless of active plan.
+  // Stats for the compact habit row — global (all plans): a completed
+  // workout counts regardless of active plan.
   const stats = computeHistoryStats(allEntries, extraEntries, today)
-  // Same computation as earlyPlanStreak above (mobility dates included) — reuse it
-  // rather than recomputing now that both use the same inputs.
-  const planStreak = earlyPlanStreak
   const consecutiveSkips = computeConsecutiveSkips(plan.id, planEntries, planExtras, today)
 
   // Collect recent past days with no entry — used to show the stall nudge.
@@ -880,9 +877,11 @@ export function TodayPage() {
         )}
       </div>
 
-      {/* Compact habit summary row — streak · total workouts · plan % ring */}
+      <TodayWeeklyGoal showMobility={mobilityRoutine.length > 0} onQuickLog={() => setQuickLogOpen(true)} />
+      {quickLogOpen && <QuickLogModal planId={plan.id} today={today} onClose={() => setQuickLogOpen(false)} />}
+
+      {/* Compact habit summary row — total workouts · plan % ring */}
       <TodayHabitSummary
-        planStreak={planStreak}
         totalCompleted={stats.totalCompleted}
         cycleProgress={cycleProgress}
         planCompletionPercent={planCompletionPercent}
@@ -1096,6 +1095,7 @@ export function TodayPage() {
         mobilityRoutine={mobilityRoutine}
         mobilityCompletion={mobilityCompletion}
         mobilityInProgress={mobilityInProgress}
+        goal={weeklyGoals.mobility}
         mobilityDraftDoneCount={mobilityDraft?.doneExercises ?? 0}
         onUndoCompletion={() => removeMobilityCompletion(today)}
         onOpenTracker={() => setMobilityState('open')}
@@ -1224,13 +1224,13 @@ export function TodayPage() {
       {/* Daily mobility routine — runs on the shared tracker. Minimizing or
           reloading keeps a per-day draft so it can be finished bit by bit. */}
       {mobilityState !== 'hidden' && (() => {
-        const slot = mobilityRoutineToSlot(mobilityRoutine, { id: 'daily-mobility', name: 'Daily Routine' })
+        const slot = mobilityRoutineToSlot(mobilityRoutine, { id: 'daily-mobility', name: 'Mobility Routine' })
         return (
           <ActiveWorkoutTracker
             variant="mobility"
             planId={plan.id}
             workoutInstanceId={mobilityInstanceId}
-            planDay={{ id: 'daily-mobility', label: 'Daily Mobility', slots: [slot] }}
+            planDay={{ id: 'daily-mobility', label: 'Mobility', slots: [slot] }}
             slot={slot}
             programVars={{}}
             previousOutcome={null}
@@ -1289,8 +1289,8 @@ export function TodayPage() {
         <TodayPlanProgressModal
           totalCompleted={stats.totalCompleted}
           planCompletionPercent={planCompletionPercent}
-          planStreak={planStreak}
-          longestStreak={stats.longestStreak}
+          weekStreak={weeklyGoals.workouts.streak}
+          bestWeekStreak={weeklyGoals.workouts.best}
           weekProgress={weekProgress}
           cycleProgress={cycleProgress}
           planDurationType={plan.duration.type}

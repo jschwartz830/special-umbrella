@@ -6,14 +6,18 @@ progress visible.
 
 **The number to move:** weeks with 3 or more sessions of any kind (lift, run, swim, mobility).
 
+## Done
+
+- **2. Weekly goals** in place of the daily streak, for workouts and (separately) mobility. Streaks
+  count weeks, one missed week a month is forgiven, and changing a goal doesn't re-judge past weeks.
+- **4. Quick log:** activity, then minutes. Counts toward the workout goal.
+
 ## Now: get the workout started
 
 | # | Idea | Why it gets you moving | Size |
 |---|------|------------------------|------|
 | 1 | **"How long have you got?"** 15 / 30 / full on Today. Keeps the main lifts, trims sets, turns accessories into supersets. | "No time" stops being a reason to skip. A short session still counts. | M |
-| 2 | **Weekly goal in place of the daily streak.** "2 of 3 this week", a streak of weeks, and one automatic pass a month. | A daily streak punishes rest days and breaks for good after one bad day. | S |
 | 3 | **Comeback mode.** After 7+ days off, offer about 10% less weight and fewer sets; after 14+, about 20%. | The first session back is the one most often put off, and today it asks for full weight. | M |
-| 4 | **Quick log.** Two taps for a walk, bike ride, class or sport: type and minutes. All of it counts toward the weekly goal. | General activity should be as easy to log as a planned lift. | S |
 
 ## Next: stay on track
 
@@ -34,7 +38,7 @@ progress visible.
 | 12 | **Balance view.** Weekly sets per muscle, plus easy and hard cardio minutes against a target. | Shows gaps across lifting, running and swimming together. | M |
 | 13 | **Apple Health / Google Health Connect.** A web app can't read these, so this belongs with the [iOS app](IOS_IMPLEMENTATION_SPEC.md). | Walks and watch workouts would log themselves. | L |
 
-**Start with 2 and 4** (small, and they change what counts as success), **then 1 and 3.**
+**Start with 1, then 3.**
 
 **Not planned:** social feeds, badges for their own sake, calorie tracking. They add upkeep
 without getting you to the next session.

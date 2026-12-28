@@ -21,6 +21,7 @@ import { useHistoryStore } from '../store/historyStore'
 import { usePlanStore } from '../store/planStore'
 import { useOutcomeStore, makeWorkoutInstanceId, makeExtraWorkoutInstanceId } from '../store/outcomeStore'
 import { extractExtraId } from '../lib/workoutInstanceId'
+import { useWeeklyGoals } from '../hooks/useWeeklyGoals'
 import { useMobilityStore, type MobilityCompletion } from '../store/mobilityStore'
 import { mobilityExerciseName } from '../lib/mobilityLibrary'
 import { Modal } from '../components/shared/Modal'
@@ -88,6 +89,7 @@ export function HistoryPage() {
   const updateExtraEntryDate = useHistoryStore(s => s.updateExtraEntryDate)
   const updateExtraEntry = useHistoryStore(s => s.updateExtraEntry)
   const mobilityCompletions = useMobilityStore(s => s.completions)
+  const goalStreak = useWeeklyGoals().workouts.streak
   const mobilityRoutine = useMobilityStore(s => s.routine)
   const removeMobilityCompletion = useMobilityStore(s => s.removeCompletion)
 
@@ -527,7 +529,7 @@ export function HistoryPage() {
         {(filteredEntries.length > 0 || filteredExtras.length > 0) && (
           <div className="space-y-2">
             <div className="grid grid-cols-4 gap-2">
-              <StatTile label="Streak" value={stats.currentStreak} suffix={stats.currentStreak === 1 ? 'day' : 'days'} />
+              <StatTile label="Streak" value={goalStreak} suffix={goalStreak === 1 ? 'week' : 'weeks'} />
               <StatTile label="7-day" value={stats.last7Completed} />
               <StatTile label="30-day" value={stats.last30Completed} />
               <StatTile label="Total" value={stats.totalCompleted} />
